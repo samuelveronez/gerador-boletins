@@ -1,0 +1,42 @@
+<style>
+:root {
+  /* Marca (decisao do usuario) */
+  --color-brand-blue-porto: #00a1fc;
+  --color-brand-blue-dark: #0046c0;
+  --color-brand-off-white: #eff4ef;
+  --color-brand-blue-mid: #2662c9;
+  --color-brand-blue-light: #66cafc;
+  --color-brand-blue-pale: #b3e4fd;
+
+  --background-primary: #ffffff;
+  --background-secondary: var(--color-brand-off-white);
+  --background-brand-soft: #f1fafc;
+  --text-primary: #1f1f1f;
+  --text-secondary: #4a4f55;
+  --porto-blue: var(--color-brand-blue-dark);
+  --porto-seguro-blue: var(--color-brand-blue-porto);
+  --on-brand: #ffffff;
+  --border-default: #dde2e6;
+  --border-control: #737a82;
+  --focus-ring: var(--color-brand-blue-dark);
+  --status-success: #328a62; --status-success-bg: #e9f5ef; --status-success-ink: #1e5c41;
+  --status-warning: #d79324; --status-warning-bg: #fff4de; --status-warning-ink: #7a4f00;
+  --status-critical: #c84c4c; --status-critical-bg: #fbeaea; --status-critical-ink: #8f2a2a;
+  --status-info: #0075d5; --status-info-bg: #e9f4fc;
+  --status-neutral: #737a82;
+  --chart-1: var(--color-brand-blue-dark); --chart-2: var(--color-brand-blue-mid); --chart-3: var(--color-brand-blue-porto); --chart-4: var(--color-brand-blue-light); --chart-5: var(--color-brand-blue-pale);
+  --font-sans: "Inter", Arial, sans-serif;
+  --font-boletim: "Poppins", Arial, sans-serif;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-12: 48px;
+  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 16px; --radius-pill: 999px;
+}
+body { margin: 0; font-family: var(--font-sans); color: var(--text-primary); background: var(--background-secondary); font-size: 16px; line-height: 1.5; }
+.btn { font: inherit; font-weight: 500; border-radius: var(--radius-sm); padding: var(--space-2) var(--space-4); border: 1px solid transparent; cursor: pointer; }
+.btn-primario { background: var(--porto-blue); color: var(--on-brand); }
+.btn-secundario { background: var(--background-primary); color: var(--porto-blue); border-color: var(--porto-blue); }
+.btn:focus-visible, .campo:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.campo { font: inherit; border: 1px solid var(--border-control); border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); background: var(--background-primary); }
+.cartao { background: var(--background-primary); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: var(--space-6); }
+.farol { display: inline-flex; align-items: center; gap: var(--space-2); border-radius: var(--radius-pill); padding: 2px var(--space-3); font-size: 12px; font-weight: 500; }
+.farol::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+</style>

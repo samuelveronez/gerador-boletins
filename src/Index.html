@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<base target="_blank">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gerador de Boletins</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Poppins:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap" rel="stylesheet">
+<?!= include('Tema') ?>
+<?!= include('Estilos') ?>
+</head>
+<body>
+<div id="carregando" class="carregando" role="status">Carregando…</div>
+<div id="falha" class="falha" hidden>
+  <p id="falha-msg"></p>
+  <button type="button" class="bt bt-prim" id="bt-tentar">Tentar de novo</button>
+</div>
+
+<div id="app" hidden>
+  <header class="topo">
+    <img class="logo" id="logo" alt="Porto" width="138" height="32">
+    <div>
+      <div class="app-nome">Gerador de Boletins</div>
+      <label class="sr" for="nome-boletim">Nome do boletim</label>
+      <div class="tit-linha">
+        <input id="nome-boletim" class="campo-nome" type="text" maxlength="120">
+        <div id="nuvem-status" class="nuvem-status" role="status"></div>
+      </div>
+    </div>
+    <nav class="menu" aria-label="Menu do boletim">
+      <button type="button" class="bt" id="bt-novo"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2H4.5A1.5 1.5 0 0 0 3 3.5v9A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V6L9 2z"/><path d="M9 2v4h4M8 8.5v3M6.5 10h3"/></svg><span>Novo</span></button>
+      <button type="button" class="bt" id="bt-abrir"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.5h5A1.5 1.5 0 0 1 14 6v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5z"/></svg><span>Abrir</span></button>
+      <button type="button" class="bt bt-prim" id="bt-salvar" title="Salvar (Ctrl+S)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 2.5h7L13.5 5.5v7a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"/><path d="M5 2.5v3h5v-3M5 13.5v-4h6v4"/></svg><span>Salvar</span></button>
+      <button type="button" class="bt" id="bt-salvar-como"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg><span>Salvar como</span></button>
+      <button type="button" class="bt bt-perigo" id="bt-excluir" disabled title="Excluir boletim" aria-label="Excluir boletim"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M7 7v4M9 7v4"/></svg></button>
+      <div class="grupo" role="group" aria-label="Histórico">
+        <button type="button" class="bt bt-seg" id="bt-desfazer" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5L2.5 6.5l3 3"/><path d="M2.5 6.5H10a3.5 3.5 0 0 1 0 7H7"/></svg></button>
+        <button type="button" class="bt bt-seg" id="bt-refazer" title="Refazer (Ctrl+Y)" aria-label="Refazer"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 3.5l3 3-3 3"/><path d="M13.5 6.5H6a3.5 3.5 0 0 0 0 7h3"/></svg></button>
+      </div>
+      <button type="button" class="bt" id="bt-copiar" title="Copiar boletim para colar no e-mail" aria-label="Copiar boletim"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 4.5L2.5 8l3 3.5M10.5 4.5L13.5 8l-3 3.5"/></svg><span>Copiar</span></button>
+      <button type="button" class="bt" id="bt-imagem" title="Exportar o boletim como imagem PNG" aria-label="Exportar imagem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.8" cy="6.3" r="1.1"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/></svg><span>Imagem</span></button>
+      <button type="button" class="bt" id="bt-rascunho" title="Criar rascunho no Gmail" aria-label="Rascunho no Gmail"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.5 4.5L8 9l5.5-4.5"/></svg><span>Rascunho</span></button>
+      <button type="button" class="bt" id="bt-listas"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="5.5" r="2"/><path d="M2 12.5c0-2 1.6-3.2 3.5-3.2s3.5 1.2 3.5 3.2M10.5 4a2 2 0 0 1 0 3.8M11.5 9.6c1.6.3 2.5 1.4 2.5 2.9"/></svg><span>Listas</span></button>
+      <button type="button" class="bt bt-previa" id="bt-previa" aria-pressed="false"></button>
+    </nav>
+    <button type="button" class="bt bt-icone" id="bt-ajuda" title="Ajuda" aria-label="Ajuda">?</button>
+    <div class="usuario" id="usuario"></div>
+  </header>
+
+  <div id="aviso" class="aviso" role="status" hidden></div>
+
+  <div class="area">
+    <aside id="paleta" class="lateral" aria-label="Blocos"></aside>
+    <main class="centro">
+      <div id="previa-cab" class="previa-cab" hidden>
+        <div><span>De:</span> <b id="previa-de"></b></div>
+        <div><span>Cco:</span> a lista escolhida ao criar o rascunho</div>
+        <div><span>Assunto:</span> <b id="previa-assunto"></b></div>
+        <div id="previa-vazios" class="previa-vazios" role="status"></div>
+      </div>
+      <div id="folha-wrap">
+        <div id="folha"></div>
+        <div id="linha-queda" class="linha-queda" hidden></div>
+      </div>
+    </main>
+    <aside id="painel" class="lateral" aria-label="Propriedades"></aside>
+  </div>
+  <section id="tela-listas" class="tela-listas" aria-label="Listas de e-mails" hidden>
+    <div class="ls-topo"><button type="button" class="bt" id="ls-voltar">&larr; <span>Voltar ao boletim</span></button><h2 id="ls-titulo">Listas de e-mails</h2><span class="ls-espaco"></span><button type="button" class="bt" id="ls-hist" data-acao="historico"><span>Envios realizados</span></button></div>
+    <div id="ls-abas" class="ls-abas" role="tablist"></div>
+    <div id="ls-corpo" class="ls-corpo"></div>
+  </section>
+</div>
+<div id="modal-raiz"></div>
+<div id="menu-ins" class="menu-ins" role="menu" aria-label="Inserir bloco" hidden></div>
+<input type="file" id="arq-img" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+
+<?!= include('Estado') ?>
+<?!= include('Blocos') ?>
+<?!= include('Rich') ?>
+<?!= include('Midia') ?>
+<?!= include('Canvas') ?>
+<?!= include('Propriedades') ?>
+<?!= include('Menu') ?>
+<?!= include('Nuvem') ?>
+<?!= include('RenderEmail') ?>
+<?!= include('Envio') ?>
+<?!= include('TelaListas') ?>
+<script>
+var appIniciado = false;
+function iniciarApp() {
+  $('#carregando').hidden = false;
+  $('#falha').hidden = true;
+  google.script.run
+    .withSuccessHandler(function (s) {
+      Estado.usuario = s.usuario || '';
+      Estado.config = s.config || {};
+      Estado.logo = s.logo || '';
+      Estado.tema = s.tema || {};
+      if (s.logo) { $('#logo').src = s.logo; }
+      Estado.novo(Estado.config.modelo_inicial === 'branco' ? 'branco' : 'semanal');
+      var primeira = !appIniciado;
+      if (!appIniciado) { Menu.iniciar(); Canvas.iniciar(); Painel.iniciar(); Midia.iniciar(); Nuvem.iniciar(); Envio.iniciar(); Listas.iniciar(); appIniciado = true; }
+      var pronto = function () {
+        Canvas.render(); Painel.render(); Menu.atualizar(); Nuvem.pintar();
+        $('#carregando').hidden = true;
+        $('#app').hidden = false;
+      };
+      if (!s.ultimo || !primeira) { pronto(); return; }
+      /* Reabre o ultimo boletim deste usuario. */
+      google.script.run
+        .withSuccessHandler(function (r) {
+          if (r && r.boletim) {
+            Estado.carregar(r.boletim, r.id); Nuvem.renovadoEm = Date.now(); $('#nome-boletim').value = Estado.boletim.nome;
+            pronto(); Menu.avisar('Último boletim reaberto.');
+          } else {
+            pronto();
+            if (r && r.bloqueadoPor) { Menu.avisar('O último boletim está em edição por ' + r.bloqueadoPor + '. Começando um novo.', true); }
+          }
+        })
+        .withFailureHandler(function () { pronto(); })
+        .abrirBoletim(s.ultimo);
+    })
+    .withFailureHandler(function (e) {
+      $('#carregando').hidden = true;
+      $('#falha-msg').textContent = 'Erro ao carregar: ' + (e && e.message ? e.message : e);
+      $('#falha').hidden = false;
+    })
+    .statusInicial();
+}
+$('#bt-tentar').addEventListener('click', iniciarApp);
+iniciarApp();
+</script>
+</body>
+</html>

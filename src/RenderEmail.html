@@ -1,0 +1,337 @@
+<script>
+/* renderEmail: UM gerador de HTML de e-mail para pre-visualizacao, copiar HTML e rascunho.
+   Tabelas aninhadas, 640 px, estilos inline, sem flex/grid/var()/JS/SVG. Cores e fonte vem do tema (TemaEmail.gs).
+   opts: { modo: 'preview'|'copiar'|'rascunho', tema, logo, nome, assunto, documento,
+           imgSrc(id) -> src|null, grafSrc(bloco) -> src|null }
+   Blocos vazios (Blocos.vazio) nao entram. */
+var RenderEmail = {
+  LARG: 640, MIOLO: 576,
+
+  /* ---------- utilitarios ---------- */
+  br: function (t) { return esc(t).replace(/\r?\n/g, '<br>'); },
+  fnt: function (T, tam, cor, peso, extra) {
+    return 'font-family:' + T.fonte + ';font-size:' + tam + 'px;line-height:1.5;color:' + cor + ';' + (peso ? 'font-weight:' + peso + ';' : '') + (extra || '');
+  },
+  tab: function (conteudo, atrs, estilo) {
+    return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"' + (atrs ? ' ' + atrs : '') + ' style="width:100%;border-collapse:collapse;' + (estilo || '') + '">' + conteudo + '</table>';
+  },
+  linha: function (inner, pad) { return '<tr><td style="padding:' + (pad || '0 0 16px 0') + ';">' + inner + '</td></tr>'; },
+  espaco: function (h) { return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="' + h + '" style="height:' + h + 'px;font-size:0;line-height:0;">&nbsp;</td></tr></table>'; },
+
+  /* Rich text guardado (ja limpo) -> HTML com estilos inline. */
+  rtf: function (html, T) {
+    return Rich.limpar(html)
+      .replace(/<p>/g, '<p style="margin:0 0 8px 0;">')
+      .replace(/<ul>/g, '<ul style="margin:0 0 8px 0;padding-left:24px;">')
+      .replace(/<ol>/g, '<ol style="margin:0 0 8px 0;padding-left:24px;">')
+      .replace(/<li>/g, '<li style="margin:0 0 4px 0;">')
+      .replace(/<a href=/g, '<a style="color:' + T.cor.azul + ';text-decoration:underline;" target="_blank" rel="noopener" href=');
+  },
+  txtRich: function (html) {
+    return Rich.limpar(html).replace(/<\/(p|li)>/g, '\n').replace(/<br>/g, '\n').replace(/<[^>]*>/g, '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim();
+  },
+  corGrafico: function (T, c) { return T.grafico[{ escuro: 0, medio: 1, porto: 2, claro: 3 }[c] || 0]; },
+  st: function (T, nome) { return T.status[nome] || T.status.neutro; },
+
+  /* Origem da imagem de um bloco: link https, senao arquivo do Drive; null = ainda carregando; '' = sem imagem. */
+  fonte: function (p, o) {
+    var u = Midia.urlOk(p.imagemUrl);
+    if (u) { return u; }
+    if (p.imagem) { return o.imgSrc(p.imagem); }
+    return '';
+  },
+  img: function (src, w, h, alt, estilo) {
+    return '<img src="' + esc(src) + '" width="' + w + '"' + (h ? ' height="' + h + '"' : '') + ' alt="' + esc(alt) + '" style="display:block;border:0;outline:none;text-decoration:none;' + (estilo || '') + '">';
+  },
+  carregando: function (T, w, h, msg) {
+    return '<table role="presentation" width="' + w + '" cellpadding="0" cellspacing="0" border="0" style="width:' + w + 'px;max-width:100%;"><tr><td align="center" height="' + h + '" style="height:' + h + 'px;background-color:' + T.cor.fundo + ';' + RenderEmail.fnt(T, 12, T.cor.textoSec) + '">' + esc(msg) + '</td></tr></table>';
+  },
+  link: function (url, inner) {
+    var u = Rich.urlOk(url);
+    return u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener" style="text-decoration:none;border:0;">' + inner + '</a>' : inner;
+  },
+  legenda: function (T, t) {
+    return Blocos.txt(t) ? '<tr><td align="center" style="padding:6px 0 0 0;' + RenderEmail.fnt(T, 12, T.cor.textoSec) + '">' + RenderEmail.br(t) + '</td></tr>' : '';
+  },
+
+  /* ---------- um renderizador por bloco: devolvem <tr>...</tr> ---------- */
+  blocos: {
+    cabecalho: function (b, o) {
+      var T = o.tema, C = T.cor, p = b.props, R = RenderEmail;
+      var lado = (p.imagemLado === 'direita' || p.imagemLado === 'esquerda') ? p.imagemLado : 'nenhuma';
+      var tam = { '96': 96, '128': 128, '160': 160 }[p.imagemTam] || 128;
+      var meta = [p.edicao, p.periodo].filter(function (x) { return Blocos.txt(x) !== ''; }).map(esc).join(' &middot; ');
+      var txt = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' +
+        '<tr><td style="padding:0 0 12px 0;">' + R.img(o.logo, 138, 32, 'Porto') + '</td></tr>' +
+        (meta ? '<tr><td style="padding:0 0 4px 0;' + R.fnt(T, 12, C.textoSec, 500) + '">' + meta + '</td></tr>' : '') +
+        (Blocos.txt(p.titulo) ? '<tr><td style="padding:0 0 4px 0;' + R.fnt(T, 28, C.azul, 600, 'line-height:1.25;') + '"><h1 style="margin:0;font:inherit;color:inherit;">' + R.br(p.titulo) + '</h1></td></tr>' : '') +
+        (Blocos.txt(p.subtitulo) ? '<tr><td style="' + R.fnt(T, 14, C.textoSec) + '">' + R.br(p.subtitulo) + '</td></tr>' : '') + '</table>';
+      var src = lado === 'nenhuma' || !p.imagem ? '' : o.imgSrc(p.imagem);
+      var cel = '';
+      if (lado !== 'nenhuma' && p.imagem) {
+        cel = src ? R.img(src, tam, tam, p.imagemAlt, 'border-radius:' + T.raio.botao + 'px;width:' + tam + 'px;height:' + tam + 'px;') : R.carregando(T, tam, tam, 'Imagem…');
+      }
+      var corpo;
+      if (!cel) { corpo = txt; }
+      else {
+        var td1 = '<td valign="middle" style="vertical-align:middle;">' + txt + '</td>', td2 = '<td valign="middle" width="' + tam + '" style="vertical-align:middle;width:' + tam + 'px;">' + cel + '</td>', gap = '<td width="16" style="width:16px;font-size:0;">&nbsp;</td>';
+        corpo = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' + (lado === 'esquerda' ? td2 + gap + td1 : td1 + gap + td2) + '</tr></table>';
+      }
+      return R.linha(corpo, '0 0 8px 0');
+    },
+    titulo: function (b, o) {
+      var T = o.tema, h3 = b.props.nivel === 'h3', cor = b.props.cor === 'azul' ? T.cor.azul : T.cor.texto;
+      var tag = h3 ? 'h3' : 'h2';
+      return RenderEmail.linha('<' + tag + ' style="margin:0;' + RenderEmail.fnt(T, h3 ? 20 : 24, cor, h3 ? 500 : 600, 'line-height:1.3;') + '">' + RenderEmail.br(b.props.texto) + '</' + tag + '>', '8px 0 8px 0');
+    },
+    texto: function (b, o) {
+      return RenderEmail.linha('<div style="' + RenderEmail.fnt(o.tema, 16, o.tema.cor.texto) + '">' + RenderEmail.rtf(b.props.texto, o.tema) + '</div>', '0 0 8px 0');
+    },
+    divisoria: function (b, o) {
+      var T = o.tema, p = b.props, cor = { borda: T.cor.borda, cinza: T.cor.bordaCampo, azul: T.cor.azul }[p.cor] || T.cor.borda;
+      var esp = { '1': 1, '2': 2, '3': 3 }[p.espessura] || 1, gap = { '8': 8, '16': 16, '24': 24 }[p.espaco] || 8;
+      return '<tr><td height="' + gap + '" style="height:' + gap + 'px;font-size:0;line-height:0;">&nbsp;</td></tr>' +
+        '<tr><td height="' + esp + '" style="height:' + esp + 'px;border-top:' + esp + 'px solid ' + cor + ';font-size:0;line-height:0;">&nbsp;</td></tr>' +
+        '<tr><td height="' + gap + '" style="height:' + gap + 'px;font-size:0;line-height:0;">&nbsp;</td></tr>';
+    },
+    kpis: function (b, o) {
+      var T = o.tema, C = T.cor, R = RenderEmail, itens = b.props.itens, n = itens.length;
+      var setas = { alta: ['&#8593;', 'Alta', 'sucesso'], queda: ['&#8595;', 'Queda', 'critico'], estavel: ['&#8594;', 'Estável', 'neutro'] };
+      var w = Math.floor(100 / n), cels = '';
+      itens.forEach(function (it, i) {
+        var s = setas[it.tom] || setas.estavel, tinta = R.st(T, s[2]).tinta;
+        cels += (i ? '<td width="12" style="width:12px;font-size:0;">&nbsp;</td>' : '') +
+          '<td width="' + w + '%" valign="top" style="width:' + w + '%;border:1px solid ' + C.borda + ';border-radius:' + T.raio.card + 'px;padding:16px 12px;vertical-align:top;">' +
+          '<div style="' + R.fnt(T, n === 4 ? 26 : 32, C.azul, 600, 'line-height:1.15;') + '">' + R.br(it.valor) + '</div>' +
+          '<div style="' + R.fnt(T, 14, C.texto) + '">' + R.br(it.rotulo) + '</div>' +
+          (Blocos.txt(it.variacao) ? '<div style="' + R.fnt(T, 14, tinta, 600) + '">' + s[0] + ' ' + R.br(it.variacao) + ' <span style="font-weight:normal;font-size:12px;">(' + s[1] + ')</span></div>' : '') +
+          (Blocos.txt(it.comparativo) ? '<div style="' + R.fnt(T, 12, C.textoSec) + '">' + R.br(it.comparativo) + '</div>' : '') + '</td>';
+      });
+      return R.linha('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' + cels + '</tr></table>');
+    },
+    imagem: function (b, o) {
+      var T = o.tema, R = RenderEmail, p = b.props, larg = { '100': 100, '75': 75, '50': 50 }[p.largura] || 100;
+      var w = Math.round(R.MIOLO * larg / 100), src = R.fonte(p, o);
+      if (src === '') { return ''; }
+      var alt = p.imagemAlt || p.legenda || '';
+      var im = src === null ? R.carregando(T, w, 160, 'Carregando imagem…') : R.link(p.link, R.img(src, w, 0, alt, 'width:100%;max-width:' + w + 'px;height:auto;border-radius:' + T.raio.card + 'px;'));
+      return R.linha('<table role="presentation" align="center" width="' + w + '" cellpadding="0" cellspacing="0" border="0" style="width:' + w + 'px;max-width:100%;margin:0 auto;"><tr><td>' + im + '</td></tr>' + R.legenda(T, p.legenda) + '</table>');
+    },
+    mockup: function (b, o) {
+      var T = o.tema, C = T.cor, R = RenderEmail, p = b.props, src = R.fonte(p, o);
+      if (src === '') { return ''; }
+      var alt = p.imagemAlt || p.legenda || '', mobile = p.dispositivo === 'mobile', w = mobile ? 240 : R.MIOLO, iw = mobile ? 224 : R.MIOLO - 2;
+      var im = src === null ? R.carregando(T, iw, mobile ? 360 : 220, 'Carregando imagem…') : R.img(src, iw, 0, alt, 'width:100%;max-width:' + iw + 'px;height:auto;');
+      var moldura = mobile ?
+        '<table role="presentation" align="center" width="240" cellpadding="0" cellspacing="0" border="0" style="width:240px;margin:0 auto;border:8px solid ' + C.texto + ';border-radius:28px;"><tr><td style="font-size:0;line-height:0;">' + im + '</td></tr></table>' :
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border:1px solid ' + C.bordaCampo + ';border-radius:' + T.raio.card + 'px;">' +
+        '<tr><td style="background-color:' + C.fundo + ';padding:8px 12px;border-bottom:1px solid ' + C.borda + ';font-size:0;line-height:0;">' +
+        [0, 1, 2].map(function () { return '<span style="display:inline-block;width:10px;height:10px;border-radius:5px;background-color:' + C.bordaCampo + ';margin-right:6px;">&nbsp;</span>'; }).join('') + '</td></tr>' +
+        '<tr><td style="font-size:0;line-height:0;">' + im + '</td></tr></table>';
+      return R.linha('<table role="presentation" align="center" width="' + w + '" cellpadding="0" cellspacing="0" border="0" style="width:' + w + 'px;max-width:100%;margin:0 auto;"><tr><td>' + moldura + '</td></tr>' + R.legenda(T, p.legenda) + '</table>');
+    },
+    grafico: function (b, o) {
+      var T = o.tema, C = T.cor, R = RenderEmail, p = b.props, itens = p.itens, un = p.unidade || '', cor = R.corGrafico(T, p.cor);
+      var nums = itens.map(function (it) { return Blocos.num(it.valor); });
+      var tit = Blocos.txt(p.titulo) ? '<tr><td style="padding:0 0 12px 0;' + R.fnt(T, 20, C.texto, 500, 'line-height:1.3;') + '"><h3 style="margin:0;font:inherit;color:inherit;">' + R.br(p.titulo) + '</h3></td></tr>' : '';
+      var corpo = '';
+      if (p.tipo === 'barras-h') {
+        var max = Math.max.apply(null, nums.map(function (n) { return Math.max(0, n); }).concat([0])) || 1;
+        itens.forEach(function (it, i) {
+          var pct = Math.round(Math.max(0, nums[i]) / max * 100);
+          var barra = pct <= 0 ? '&nbsp;' : '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="' + pct + '%" height="18" style="width:' + pct + '%;height:18px;background-color:' + cor + ';border-radius:4px;font-size:0;line-height:0;">&nbsp;</td>' +
+            (pct < 100 ? '<td style="font-size:0;line-height:0;">&nbsp;</td>' : '') + '</tr></table>';
+          corpo += '<tr><td width="28%" style="width:28%;padding:4px 8px 4px 0;' + R.fnt(T, 14, C.texto) + '">' + R.br(it.rotulo) + '</td>' +
+            '<td style="padding:4px 0;background-color:' + C.fundo + ';border-radius:4px;">' + barra + '</td>' +
+            '<td width="56" align="right" style="width:56px;padding:4px 0 4px 8px;white-space:nowrap;' + R.fnt(T, 14, C.texto, 600) + '">' + R.br(it.valor + un) + '</td></tr>';
+        });
+        corpo = '<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + corpo + '</table></td></tr>';
+      } else if (p.tipo === 'barras-v') {
+        var mx = Math.max.apply(null, nums.map(function (n) { return Math.max(0, n); }).concat([0])) || 1, alturaMax = 140, n = itens.length, w = Math.floor(100 / n);
+        var topos = '', bases = '', rotulos = '';
+        itens.forEach(function (it, i) {
+          var h = Math.round(Math.max(0, nums[i]) / mx * alturaMax);
+          topos += '<td width="' + w + '%" align="center" valign="bottom" style="width:' + w + '%;padding:0 4px 4px 4px;vertical-align:bottom;' + R.fnt(T, 12, C.texto, 600) + '">' + R.br(it.valor + un) + '</td>';
+          bases += '<td width="' + w + '%" align="center" valign="bottom" height="' + alturaMax + '" style="width:' + w + '%;height:' + alturaMax + 'px;vertical-align:bottom;padding:0 4px;">' +
+            (h > 0 ? '<table role="presentation" width="60%" align="center" cellpadding="0" cellspacing="0" border="0" style="width:60%;margin:0 auto;"><tr><td height="' + h + '" style="height:' + h + 'px;background-color:' + cor + ';border-radius:4px 4px 0 0;font-size:0;line-height:0;">&nbsp;</td></tr></table>' : '') + '</td>';
+          rotulos += '<td width="' + w + '%" align="center" valign="top" style="width:' + w + '%;padding:6px 4px 0 4px;border-top:1px solid ' + C.borda + ';' + R.fnt(T, 12, C.textoSec) + '">' + R.br(it.rotulo) + '</td>';
+        });
+        corpo = '<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' + topos + '</tr><tr>' + bases + '</tr><tr>' + rotulos + '</tr></table></td></tr>';
+      } else {
+        var src = o.grafSrc(b);
+        var alt = (p.titulo ? p.titulo + '. ' : '') + 'Gráfico de linha: ' + itens.map(function (it) { return it.rotulo + ' ' + it.valor + un; }).join(', ') + '.';
+        corpo = '<tr><td align="center">' + (src ? R.img(src, 560, 230, alt, 'width:100%;max-width:560px;height:auto;') : R.carregando(T, 560, 230, 'Gerando gráfico…')) + '</td></tr>';
+      }
+      return R.linha('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ' + C.borda + ';border-radius:' + T.raio.card + 'px;"><tr><td style="padding:16px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + tit + corpo + '</table></td></tr></table>');
+    },
+    gantt: function (b, o) {
+      var T = o.tema, C = T.cor, R = RenderEmail, p = b.props, N = Number(p.periodos) || 6, orig = Blocos.origemGantt(p), semanas = p.escala === 'semanas';
+      var meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+      var dd = function (d) { return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2); };
+      var rot = { concluido: 'Concluído', andamento: 'Em andamento', planejado: 'Planejado', atrasado: 'Atrasado' };
+      var cores = {
+        concluido: [T.status.sucesso.tinta, C.sobreAzul], andamento: [C.azul, C.sobreAzul],
+        planejado: [C.azulPalido, C.texto], atrasado: [T.status.critico.tinta, C.sobreAzul]
+      };
+      var wn = 26, wc = Math.floor((100 - wn) / N);
+      var cab = '<tr><td width="' + wn + '%" style="width:' + wn + '%;">&nbsp;</td>';
+      for (var c = 0; c < N; c++) {
+        var d = semanas ? new Date(orig.getFullYear(), orig.getMonth(), orig.getDate() + 7 * c) : new Date(orig.getFullYear(), orig.getMonth() + c, 1);
+        cab += '<td width="' + wc + '%" align="center" style="width:' + wc + '%;padding:4px 0;' + (c > 0 ? 'border-left:1px solid ' + C.borda + ';' : '') + R.fnt(T, 11, C.textoSec, 600) + '">' +
+          (semanas ? dd(d) : meses[d.getMonth()] + (c === 0 || d.getMonth() === 0 ? '/' + String(d.getFullYear()).slice(-2) : '')) + '</td>';
+      }
+      cab += '</tr>';
+      var corpo = '';
+      p.itens.forEach(function (it) {
+        var di = Blocos.data(it.inicio), df = Blocos.data(it.fim), st = rot[it.status] ? it.status : 'planejado';
+        var nome = '<td width="' + wn + '%" valign="middle" style="width:' + wn + '%;padding:8px 8px 8px 0;border-top:1px solid ' + C.borda + ';">' +
+          '<div style="' + R.fnt(T, 14, C.texto, 600) + '">' + R.br(it.nome) + '</div>' +
+          '<div style="' + R.fnt(T, 11, C.textoSec) + '">' + (di && df ? dd(di) + ' a ' + dd(df) + ' &middot; ' : '') + rot[st] + '</div></td>';
+        var vazia = function (k) { var s = ''; for (var i = 0; i < k; i++) { s += '<td style="border-top:1px solid ' + C.borda + ';font-size:0;">&nbsp;</td>'; } return s; };
+        var cels;
+        var s0 = di && df ? Blocos.colunaGantt(p, orig, di) : 0, e0 = di && df ? Blocos.colunaGantt(p, orig, df) : -1;
+        if (e0 < s0) { var t = s0; s0 = e0; e0 = t; }
+        if (!di || !df || e0 < 0 || s0 > N - 1) { cels = vazia(N); }
+        else {
+          s0 = Math.max(s0, 0); e0 = Math.min(e0, N - 1);
+          cels = vazia(s0) + '<td colspan="' + (e0 - s0 + 1) + '" valign="middle" style="padding:6px;border-top:1px solid ' + C.borda + ';"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="left" style="background-color:' + cores[st][0] + ';border-radius:' + T.raio.botao + 'px;padding:5px 8px;' + R.fnt(T, 12, cores[st][1], 600) + '">' + (Blocos.txt(it.rotulo) ? R.br(it.rotulo) : '&nbsp;') + '</td></tr></table></td>' + vazia(N - 1 - e0);
+        }
+        corpo += '<tr>' + nome + cels + '</tr>';
+      });
+      var leg = '<tr><td colspan="' + (N + 1) + '" style="padding:10px 0 0 0;' + R.fnt(T, 12, C.textoSec) + '">' + Object.keys(rot).map(function (k) {
+        return '<span style="color:' + cores[k][0] + ';font-size:14px;">&#9632;</span> ' + rot[k];
+      }).join(' &nbsp;&nbsp; ') + '</td></tr>';
+      var tit = Blocos.txt(p.titulo) ? '<div style="padding:0 0 12px 0;' + R.fnt(T, 20, C.texto, 500, 'line-height:1.3;') + '"><h3 style="margin:0;font:inherit;color:inherit;">' + R.br(p.titulo) + '</h3></div>' : '';
+      return R.linha('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ' + C.borda + ';border-radius:' + T.raio.card + 'px;"><tr><td style="padding:16px;">' + tit +
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;">' + cab + corpo + leg + '</table></td></tr></table>');
+    },
+    entregas: function (b, o) { return RenderEmail.lista(b, o, 'entregas'); },
+    erros: function (b, o) { return RenderEmail.lista(b, o, 'erros'); },
+    destaque: function (b, o) {
+      var T = o.tema, R = RenderEmail, t = { info: 1, atencao: 1, critico: 1 }[b.props.tipo] ? b.props.tipo : 'info', s = T.status[t];
+      var rot = Blocos.txt(b.props.rotulo) ? '<div style="' + R.fnt(T, 12, s.tinta, 700, 'text-transform:uppercase;letter-spacing:.04em;') + '">' + R.br(b.props.rotulo) + '</div>' : '';
+      return R.linha('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td style="background-color:' + s.bg + ';border-left:4px solid ' + s.ponto + ';border-radius:' + T.raio.botao + 'px;padding:12px 16px;">' +
+        rot + '<div style="' + R.fnt(T, 14, T.cor.texto) + '">' + R.rtf(b.props.texto, T) + '</div></td></tr></table>');
+    },
+    botao: function (b, o) {
+      var T = o.tema, R = RenderEmail, u = Rich.urlOk(b.props.url), al = { esquerda: 'left', centro: 'center', direita: 'right' }[b.props.alinhar] || 'left';
+      if (!u) { return ''; }
+      return R.linha('<table role="presentation" align="' + al + '" cellpadding="0" cellspacing="0" border="0" style="margin:' + (al === 'center' ? '0 auto' : '0') + ';"><tr><td align="center" bgcolor="' + T.cor.azul + '" style="background-color:' + T.cor.azul + ';border-radius:' + T.raio.botao + 'px;">' +
+        '<a href="' + esc(u) + '" target="_blank" rel="noopener" style="display:inline-block;padding:12px 28px;text-decoration:none;' + R.fnt(T, 14, T.cor.sobreAzul, 600) + '">' + R.br(b.props.texto) + '</a></td></tr></table>');
+    },
+    rodape: function (b, o) {
+      var T = o.tema, R = RenderEmail, p = b.props, d = Rich.urlOk(p.descadastro);
+      return '<tr><td style="padding:16px 0 0 0;border-top:1px solid ' + T.cor.borda + ';">' +
+        (Blocos.txt(p.contato) ? '<div style="' + R.fnt(T, 14, T.cor.texto, 600) + '">' + R.br(p.contato) + '</div>' : '') +
+        (Blocos.txt(p.texto) ? '<div style="' + R.fnt(T, 12, T.cor.textoSec) + '">' + R.br(p.texto) + '</div>' : '') +
+        (d ? '<div style="' + R.fnt(T, 12, T.cor.azul) + '"><a href="' + esc(d) + '" target="_blank" rel="noopener" style="color:' + T.cor.azul + ';text-decoration:underline;">Descadastrar</a></div>' : '') + '</td></tr>';
+    }
+  },
+
+  /* Entregas da semana e Erros em andamento: lista de itens com selo de status (sempre com texto). */
+  lista: function (b, o, tipo) {
+    var T = o.tema, C = T.cor, R = RenderEmail, p = b.props;
+    var def = Blocos.tipos[tipo].lista, mapa = tipo === 'entregas' ? { entregue: 'sucesso', andamento: 'info', planejado: 'neutro' } : { critico: 'critico', atencao: 'atencao', monitorando: 'neutro' };
+    var kSel = tipo === 'entregas' ? 'status' : 'severidade', kRot = kSel + 'Rot';
+    var h = Blocos.txt(p.titulo) ? '<tr><td style="padding:0 0 4px 0;' + R.fnt(T, 20, C.texto, 500, 'line-height:1.3;') + '"><h3 style="margin:0;font:inherit;color:inherit;">' + R.br(p.titulo) + '</h3></td></tr>' : '';
+    p.itens.forEach(function (it) {
+      var s = T.status[mapa[it[kSel]] || 'neutro'], rot = it[kRot] !== undefined ? it[kRot] : Blocos.rotuloDe(def.campos.filter(function (c) { return c.k === kSel; })[0], it[kSel]);
+      var selo = Blocos.txt(rot) ? '<td align="right" valign="top" style="white-space:nowrap;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right"><tr><td style="background-color:' + s.bg + ';color:' + s.tinta + ';border-radius:12px;padding:2px 10px;' + R.fnt(T, 12, s.tinta, 600) + '">' + R.br(rot) + '</td></tr></table></td>' : '';
+      var topo = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td valign="top" style="' + R.fnt(T, 14, C.texto, 600) + '">' + R.br(it.titulo) + '</td>' + selo + '</tr></table>';
+      var corpo;
+      if (tipo === 'entregas') { corpo = Blocos.txt(it.descricao) ? '<div style="' + R.fnt(T, 14, C.textoSec) + '">' + R.rtf(it.descricao, T) + '</div>' : ''; }
+      else {
+        var par = function (rotulo, v) { return v === '' ? '' : '<tr><td width="96" valign="top" style="width:96px;padding:0 8px 0 0;' + R.fnt(T, 12, C.textoSec, 500) + '">' + rotulo + '</td><td valign="top" style="' + R.fnt(T, 14, C.texto) + '">' + v + '</td></tr>'; };
+        corpo = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="padding-top:4px;">' +
+          par('Impacto', Blocos.txt(it.impacto) ? R.rtf(it.impacto, T) : '') + par('Responsável', Blocos.txt(it.responsavel) ? R.br(it.responsavel) : '') + par('Previsão', Blocos.txt(it.previsao) ? R.br(it.previsao) : '') + '</table>';
+      }
+      h += '<tr><td style="padding:12px 0;border-top:1px solid ' + C.borda + ';">' + topo + corpo + '</td></tr>';
+    });
+    return R.linha('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid ' + C.borda + ';border-radius:' + T.raio.card + 'px;"><tr><td style="padding:16px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + h + '</table></td></tr></table>');
+  },
+
+  /* ---------- montagem ---------- */
+  /* Fragmento (preview) ou documento completo (copiar/rascunho). */
+  email: function (boletim, o) {
+    var T = o.tema, C = T.cor, linhas = '';
+    boletim.blocos.forEach(function (b) {
+      if (Blocos.vazio(b) || !RenderEmail.blocos[b.type]) { return; }
+      linhas += RenderEmail.blocos[b.type](b, o);
+    });
+    var prev = o.modo === 'preview' || o.documento;
+    var miolo = (prev ? '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:' + C.fundo + ';"><tr><td align="center" style="padding:24px 12px;">' : '<table role="presentation" width="' + RenderEmail.LARG + '" cellpadding="0" cellspacing="0" border="0" style="width:' + RenderEmail.LARG + 'px;max-width:100%;"><tr><td>') +
+      '<table role="presentation" width="' + RenderEmail.LARG + '" cellpadding="0" cellspacing="0" border="0" style="width:' + RenderEmail.LARG + 'px;max-width:100%;background-color:' + C.card + ';border-radius:' + T.raio.card + 'px;">' +
+      '<tr><td style="padding:24px 32px;' + RenderEmail.fnt(T, 14, C.texto) + '"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + linhas + '</table></td></tr></table></td></tr></table>';
+    if (!o.documento) { return miolo; }
+    return '<!DOCTYPE html>\n<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light only">' +
+      '<title>' + esc(o.assunto || boletim.nome || 'Boletim') + '</title>' +
+      '</head>' +
+      '<body style="margin:0;padding:0;background-color:' + C.fundo + ';">' + miolo + '</body></html>';
+  },
+
+  /* Versao em texto simples (corpo alternativo do e-mail). */
+  texto: function (boletim) {
+    var out = [];
+    boletim.blocos.forEach(function (b) {
+      if (Blocos.vazio(b)) { return; }
+      var p = b.props, itens = p.itens || [], t = RenderEmail.txtRich;
+      if (b.type === 'cabecalho') { out.push([p.titulo, p.subtitulo, [p.edicao, p.periodo].filter(Boolean).join(' · ')].filter(Boolean).join('\n')); }
+      else if (b.type === 'titulo') { out.push(p.texto); }
+      else if (b.type === 'texto') { out.push(t(p.texto)); }
+      else if (b.type === 'destaque') { out.push((p.rotulo ? p.rotulo + ': ' : '') + t(p.texto)); }
+      else if (b.type === 'botao') { if (Rich.urlOk(p.url)) { out.push(p.texto + ': ' + Rich.urlOk(p.url)); } }
+      else if (b.type === 'divisoria') { out.push('----------'); }
+      else if (b.type === 'kpis') { out.push(itens.map(function (i) { return i.rotulo + ': ' + i.valor + (i.variacao ? ' (' + i.variacao + ')' : ''); }).join('\n')); }
+      else if (b.type === 'grafico') { out.push([p.titulo].concat(itens.map(function (i) { return i.rotulo + ': ' + i.valor + (p.unidade || ''); })).filter(Boolean).join('\n')); }
+      else if (b.type === 'gantt') { out.push([p.titulo].concat(itens.map(function (i) { return i.nome + ' (' + i.inicio + ' a ' + i.fim + ')'; })).filter(Boolean).join('\n')); }
+      else if (b.type === 'entregas') { out.push([p.titulo].concat(itens.map(function (i) { return '- ' + i.titulo + (i.statusRot ? ' [' + i.statusRot + ']' : '') + ': ' + t(i.descricao); })).filter(Boolean).join('\n')); }
+      else if (b.type === 'erros') { out.push([p.titulo].concat(itens.map(function (i) { return '- ' + i.titulo + (i.severidadeRot ? ' [' + i.severidadeRot + ']' : '') + ' | Impacto: ' + t(i.impacto) + ' | Resp.: ' + i.responsavel + ' | Previsão: ' + i.previsao; })).filter(Boolean).join('\n')); }
+      else if (b.type === 'imagem' || b.type === 'mockup') { if (p.legenda || p.imagemAlt) { out.push('[Imagem] ' + (p.legenda || p.imagemAlt)); } }
+      else if (b.type === 'rodape') { out.push([p.contato, p.texto].filter(Boolean).join('\n')); }
+    });
+    return out.filter(function (x) { return String(x).trim() !== ''; }).join('\n\n');
+  },
+
+  /* Conferencias antes de gerar/enviar. */
+  avisos: function (boletim) {
+    var av = [], vazios = 0;
+    boletim.blocos.forEach(function (b) {
+      if (Blocos.vazio(b)) { vazios++; return; }
+      var p = b.props;
+      if ((b.type === 'imagem' || b.type === 'mockup') && !p.imagemAlt && !p.legenda) { av.push('Imagem sem texto alternativo nem legenda (prejudica leitores de tela).'); }
+      if (b.type === 'botao' && !Rich.urlOk(p.url)) { av.push('O botão “' + p.texto + '” não tem um link válido e não entra no e-mail.'); }
+      if (b.type === 'cabecalho' && (p.imagemLado === 'direita' || p.imagemLado === 'esquerda') && p.imagem && !p.imagemAlt) { av.push('A imagem do cabeçalho está sem texto alternativo.'); }
+    });
+    if (vazios) { av.push(vazios + (vazios === 1 ? ' bloco vazio não entra' : ' blocos vazios não entram') + ' no e-mail.'); }
+    return av.filter(function (x, i, a) { return a.indexOf(x) === i; });
+  },
+
+  /* PNG do grafico de linha (e-mail nao executa SVG/JS): desenhado direto no canvas, 2x para telas nitidas. */
+  pngLinha: function (p, T) {
+    var W = 560, H = 230, E = 2, L = 44, R = 20, Tp = 30, B = 40, un = p.unidade || '', itens = p.itens;
+    var c = document.createElement('canvas'); c.width = W * E; c.height = H * E;
+    var x = c.getContext('2d'); x.scale(E, E);
+    x.fillStyle = T.cor.card; x.fillRect(0, 0, W, H);
+    var nums = itens.map(function (it) { return Blocos.num(it.valor); }), n = itens.length;
+    var min = Math.min.apply(null, nums.concat([0])), max = Math.max.apply(null, nums.concat([1])), topo = max + (max - min) * 0.1;
+    var px = function (i) { return L + 24 + (n < 2 ? (W - L - R - 48) / 2 : i * (W - L - R - 48) / (n - 1)); };
+    var py = function (v) { return Tp + (H - Tp - B) * (1 - (v - min) / ((topo - min) || 1)); };
+    var fam = 'Arial, Helvetica, sans-serif', cor = RenderEmail.corGrafico(T, p.cor);
+    x.font = '11px ' + fam; x.textAlign = 'right'; x.fillStyle = T.cor.textoSec; x.strokeStyle = T.cor.borda; x.lineWidth = 1;
+    [0, 0.5, 1].forEach(function (f) {
+      var v = min + (topo - min) * f, y = py(v);
+      x.beginPath(); x.moveTo(L, y); x.lineTo(W - R, y); x.stroke(); x.fillText(Math.round(v).toLocaleString('pt-BR'), L - 6, y + 4);
+    });
+    x.strokeStyle = cor; x.lineWidth = 3; x.lineJoin = 'round'; x.lineCap = 'round'; x.beginPath();
+    nums.forEach(function (v, i) { if (i) { x.lineTo(px(i), py(v)); } else { x.moveTo(px(i), py(v)); } });
+    x.stroke();
+    nums.forEach(function (v, i) {
+      x.beginPath(); x.arc(px(i), py(v), 4.5, 0, Math.PI * 2); x.fillStyle = T.cor.card; x.fill(); x.lineWidth = 2.5; x.strokeStyle = cor; x.stroke();
+      x.textAlign = 'center'; x.fillStyle = T.cor.texto; x.font = 'bold 12px ' + fam; x.fillText(itens[i].valor + un, px(i), py(v) - 10);
+      x.fillStyle = T.cor.textoSec; x.font = '11px ' + fam; x.fillText(itens[i].rotulo, px(i), H - 14);
+    });
+    return c.toDataURL('image/png');
+  }
+};
+</script>

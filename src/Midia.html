@@ -1,0 +1,160 @@
+<script>
+/* Imagens: o navegador recorta em quadrado, reduz e envia em base64 (uma chamada); o servidor grava em midia/. */
+var Midia = {
+  alvo: null, carregando: {}, falhou: {}, urlFalhou: {},
+  /* Link de imagem: so https (a pagina e https; http seria bloqueado). Devolve '' se invalido. */
+  urlOk: function (u) {
+    u = String(u == null ? '' : u).trim();
+    if (!u || /\s/.test(u) || u.length > 2000) { return ''; }
+    if (!/^https:\/\//i.test(u)) { return ''; }
+    try { var x = new URL(u); return x.hostname.indexOf('.') > 0 ? x.href : ''; } catch (e) { return ''; }
+  },
+  TIPOS: /^image\/(png|jpe?g|gif|webp)$/,
+
+  escolher: function (bid) {
+    Midia.alvo = bid;
+    var i = $('#arq-img');
+    i.value = '';
+    i.click();
+  },
+  quadrada: function (file, lado, cb) {
+    var fr = new FileReader();
+    fr.onerror = function () { cb(new Error('Não foi possível ler o arquivo.')); };
+    fr.onload = function () {
+      var img = new Image();
+      img.onerror = function () { cb(new Error('Arquivo de imagem inválido.')); };
+      img.onload = function () {
+        var s = Math.min(img.width, img.height), c = document.createElement('canvas');
+        c.width = c.height = lado;
+        var x = c.getContext('2d');
+        x.fillStyle = '#ffffff'; x.fillRect(0, 0, lado, lado);
+        x.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, lado, lado);
+        cb(null, c.toDataURL('image/jpeg', 0.9));
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  },
+  /* Imagem livre: PNG/JPEG/WebP reduzidos a no maximo 1280 px; GIF segue intacto (mantem a animacao). */
+  livre: function (file, cb) {
+    var fr = new FileReader();
+    fr.onerror = function () { cb(new Error('Não foi possível ler o arquivo.')); };
+    fr.onload = function () {
+      if (file.type === 'image/gif') {
+        if (file.size > 4 * 1024 * 1024) { cb(new Error('GIF grande demais (máximo 4 MB).')); return; }
+        cb(null, fr.result, 'image/gif'); return;
+      }
+      var img = new Image();
+      img.onerror = function () { cb(new Error('Arquivo de imagem inválido.')); };
+      img.onload = function () {
+        var k = Math.min(1, 1280 / img.width), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        var x = c.getContext('2d'), png = file.type === 'image/png';
+        if (!png) { x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height); }
+        x.drawImage(img, 0, 0, c.width, c.height);
+        var mime = png ? 'image/png' : 'image/jpeg';
+        cb(null, c.toDataURL(mime, 0.88), mime);
+      };
+      img.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  },
+  enviar: function (bid, file) {
+    if (!file) { return; }
+    if (!Midia.TIPOS.test(file.type)) { Menu.avisar('Arquivo recusado: envie uma imagem PNG, JPG, GIF ou WebP.', true); return; }
+    var bl = Estado.bloco(bid);
+    if (!bl) { return; }
+    Menu.avisar('Enviando imagem…');
+    var pronto = function (err, dataUrl, mime) {
+      if (err) { Menu.avisar(err.message, true); return; }
+      if (dataUrl.length > 5500000) { Menu.avisar('Imagem grande demais para enviar.', true); return; }
+      google.script.run
+        .withSuccessHandler(function (r) {
+          var b = Estado.bloco(bid);
+          if (!b) { return; }
+          Estado.midia[r.id] = dataUrl;
+          Estado.mutar(function () { b.props.imagem = r.id; b.props.imagemUrl = ''; });
+          Menu.avisar('Imagem adicionada.');
+        })
+        .withFailureHandler(function (e) { Menu.avisar('Não foi possível enviar a imagem: ' + (e && e.message ? e.message : e), true); })
+        .uploadMidia({ nome: file.name, mime: mime, base64: dataUrl.split(',')[1] });
+    };
+    if (bl.type === 'cabecalho') {
+      Midia.quadrada(file, 480, function (err, d) { pronto(err, d, 'image/jpeg'); });
+    } else {
+      Midia.livre(file, pronto);
+    }
+  },
+  /* ---- Reaproveitar imagens ja enviadas a midia/ ---- */
+  drive: function (bid) {
+    Midia.alvoDrive = bid; Midia.lista = [];
+    Modal.abrir({ titulo: 'Imagens já enviadas', html: '<p class="dica">Carregando as imagens do Drive…</p>', largo: true, botoes: [{ r: 'Cancelar' }] });
+    Midia.pagina(0);
+  },
+  pagina: function (n) {
+    Nuvem.chamar('listarMidia', n, function (r) {
+      if (!Modal.aberto) { return; }
+      Midia.lista = Midia.lista.concat(r.itens); Midia.mais = r.temMais ? n + 1 : -1;
+      Modal.corpo(Midia.grade());
+    }, function (e) { if (Modal.aberto) { Modal.corpo('<p class="erro">Não foi possível listar as imagens: ' + esc(Nuvem.msg(e)) + '</p>'); } });
+  },
+  grade: function () {
+    if (!Midia.lista.length) { return '<p class="dica">Nenhuma imagem enviada ainda. Use “Escolher arquivo” para enviar a primeira.</p>'; }
+    return '<ul class="md-grade">' + Midia.lista.map(function (x) {
+      return '<li class="md-wrap"><button type="button" class="md-del" data-md-del="' + esc(x.id) + '" aria-label="Excluir imagem de ' + esc(x.quando) + '" title="Excluir do Drive">' + Icones.svg(Icones.lixo) + '</button><button type="button" class="md-item" data-midia="' + esc(x.id) + '" title="' + esc(x.nome) + '">' +
+        (x.miniatura ? '<img src="' + esc(x.miniatura) + '" alt="' + esc('Imagem de ' + x.quando) + '">' : '<span class="md-sem">' + esc(x.tipo.replace('image/', '').toUpperCase()) + '</span>') +
+        '<span class="md-leg">' + esc(x.quando) + '</span></button></li>';
+    }).join('') + '</ul>' + (Midia.mais >= 0 ? '<div class="md-mais"><button type="button" class="bt" data-md-mais="1">Carregar mais</button></div>' : '');
+  },
+  pedirExcluir: function (id) {
+    var it = Midia.lista.filter(function (x) { return x.id === id; })[0] || {}, alvo = Midia.alvoDrive;
+    var voltar = function () { Midia.drive(alvo); };
+    Nuvem.chamar('usoMidia', id, function (r) {
+      var emUso = Estado.boletim.blocos.some(function (b) { return b.props && b.props.imagem === id; });
+      var nomes = r.boletins.slice(); if (emUso && !Estado.id) { nomes.push(Estado.boletim.nome || 'boletim atual (não salvo)'); }
+      var aviso = nomes.length ? '<p class="erro">Esta imagem está em uso em: ' + esc(nomes.join(', ')) + '. Depois de excluída, esses blocos ficam sem imagem.</p>' : '<p class="dica">Nenhum boletim salvo usa esta imagem.</p>';
+      Modal.abrir({
+        titulo: 'Excluir esta imagem?', texto: 'O arquivo vai para a lixeira do Drive e some da lista. Esta ação não pode ser desfeita aqui.',
+        html: (it.miniatura ? '<img class="md-prev" src="' + esc(it.miniatura) + '" alt="">' : '') + aviso,
+        botoes: [{ r: 'Cancelar', f: voltar }, { r: 'Excluir', cls: 'bt-perigo', f: function () {
+          Nuvem.chamar('excluirMidia', id, function () {
+            delete Estado.midia[id]; Midia.falhou[id] = true;
+            Estado.boletim.blocos.forEach(function (b) { if (b.props && b.props.imagem === id) { b.props.imagem = ''; } });
+            Canvas.render(); Painel.render();
+            Menu.avisar('Imagem excluída do Drive.'); voltar();
+          });
+        } }]
+      });
+    }, function (e) { Menu.avisar('Não foi possível verificar o uso da imagem: ' + Nuvem.msg(e), true); voltar(); });
+  },
+  usar: function (id) {
+    var b = Estado.bloco(Midia.alvoDrive);
+    if (!b) { return; }
+    Estado.mutar(function () { b.props.imagem = id; b.props.imagemUrl = ''; });
+    Midia.carregar(id);
+    Menu.avisar('Imagem aplicada.');
+  },
+  /* Imagem ja salva (ao abrir um boletim ou desfazer): busca o data URL no servidor. */
+  carregar: function (id) {
+    if (Estado.midia[id] || Midia.carregando[id] || Midia.falhou[id]) { return; }
+    Midia.carregando[id] = true;
+    google.script.run
+      .withSuccessHandler(function (u) { delete Midia.carregando[id]; Estado.midia[id] = u; Canvas.render(); })
+      .withFailureHandler(function () { delete Midia.carregando[id]; Midia.falhou[id] = true; Canvas.render(); })
+      .midiaDataUrl(id);
+  },
+  iniciar: function () {
+    $('#modal-raiz').addEventListener('click', function (e) {
+      var it = e.target.closest('[data-midia]');
+      if (it) { var id = it.dataset.midia; Modal.fechar(); Midia.usar(id); return; }
+      var dl = e.target.closest('[data-md-del]');
+      if (dl) { Midia.pedirExcluir(dl.dataset.mdDel); return; }
+      if (e.target.closest('[data-md-mais]')) { var bt = e.target.closest('[data-md-mais]'); bt.disabled = true; Midia.pagina(Midia.mais); }
+    });
+    $('#arq-img').addEventListener('change', function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (f && Midia.alvo) { Midia.enviar(Midia.alvo, f); }
+    });
+  }
+};
+</script>

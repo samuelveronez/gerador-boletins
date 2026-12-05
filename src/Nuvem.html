@@ -1,0 +1,197 @@
+<script>
+/* Nuvem: salvar, abrir, excluir, salvamento automatico e bloqueio de edicao (Fase 2). */
+var Nuvem = {
+  salvando: false, ocupado: 0, hora: '', renovadoEm: 0,
+
+  /* Chamada ao backend com estado de carregamento e tratamento de erro. */
+  chamar: function (nome, arg, ok, erro) {
+    Nuvem.ocupado++; Nuvem.pintar();
+    var fim = function () { Nuvem.ocupado--; Nuvem.pintar(); };
+    google.script.run
+      .withSuccessHandler(function (r) { fim(); ok(r); })
+      .withFailureHandler(function (e) { fim(); (erro || Nuvem.falhou)(e); })[nome](arg);
+  },
+  falhou: function (e) { Menu.avisar('Erro: ' + Nuvem.msg(e), true); },
+  msg: function (e) { return (e && e.message ? e.message : String(e)).replace(/^Error:\s*/, ''); },
+
+  /* Texto de situacao ao lado do nome e botoes que dependem do estado. */
+  pintar: function () {
+    var s = $('#nuvem-status');
+    if (!s) { return; }
+    var t, c;
+    if (Nuvem.salvando) { t = 'Salvando…'; c = ''; }
+    else if (Estado.sujo) { t = 'Alterações não salvas'; c = 'aviso-sujo'; }
+    else if (Estado.id) { t = 'Salvo' + (Nuvem.hora ? ' às ' + Nuvem.hora : ''); c = 'ok'; }
+    else { t = 'Ainda não salvo'; c = ''; }
+    if (s.textContent !== t) { s.textContent = t; }
+    s.className = 'nuvem-status ' + c;
+    $('#bt-salvar').disabled = Nuvem.salvando;
+    $('#bt-salvar-como').disabled = Nuvem.salvando;
+    $('#bt-excluir').disabled = !Estado.id || Nuvem.salvando;
+  },
+
+  /* Se ha alteracoes, pergunta antes de seguir (salvar, descartar ou cancelar). */
+  proteger: function (depois) {
+    Estado.fecharEdicao();
+    if (!Estado.sujo) { depois(); return; }
+    Modal.abrir({
+      titulo: 'Há alterações não salvas',
+      texto: 'Salvar “' + (Estado.boletim.nome || 'Sem título') + '” antes de continuar?',
+      botoes: [
+        { r: 'Cancelar' },
+        { r: 'Descartar', cls: 'bt-perigo', f: depois },
+        { r: 'Salvar e continuar', cls: 'bt-prim', f: function () { Nuvem.salvar(true, depois); } }
+      ]
+    });
+  },
+
+  salvar: function (manual, depois, comoNovo) {
+    if (Nuvem.salvando) { if (manual) { Menu.avisar('Aguarde: já está salvando.'); } return; }
+    Estado.fecharEdicao();
+    Estado.sujo = false;
+    Nuvem.salvando = true;
+    var idAntigo = Estado.id, b = Estado.boletim;
+    if (comoNovo) { b = { versao: b.versao, nome: comoNovo, blocos: b.blocos }; }
+    Nuvem.chamar('salvarBoletim', { id: comoNovo ? null : idAntigo, boletim: b }, function (r) {
+      Nuvem.salvando = false;
+      if (comoNovo) {
+        if (idAntigo) { google.script.run.withFailureHandler(function () {}).liberarBoletim(idAntigo); }
+        Estado.boletim.nome = comoNovo; $('#nome-boletim').value = comoNovo;
+      }
+      Estado.id = r.id; Nuvem.hora = r.hora; Nuvem.renovadoEm = Date.now();
+      Nuvem.pintar();
+      if (manual) { Menu.avisar(comoNovo ? 'Cópia salva como “' + comoNovo + '”.' : 'Boletim salvo.'); }
+      if (depois) { depois(); }
+    }, function (e) {
+      Nuvem.salvando = false;
+      Estado.sujo = true;
+      Nuvem.pintar();
+      Menu.avisar('Não foi possível salvar: ' + Nuvem.msg(e), true);
+    });
+  },
+
+  /* Salvar como: grava uma copia com outro nome e passa a editar a copia. */
+  salvarComo: function () {
+    Estado.fecharEdicao();
+    var nome = Estado.boletim.nome || 'Sem título';
+    Modal.abrir({
+      titulo: 'Salvar como', texto: 'Cria uma cópia do boletim com o nome abaixo. O original continua como está.',
+      html: '<div class="fld"><label for="sc-nome">Nome da cópia</label><input id="sc-nome" class="campo" type="text" maxlength="120" value="' + esc(nome + ' (cópia)') + '"></div>',
+      botoes: [{ r: 'Cancelar' }, { r: 'Salvar cópia', cls: 'bt-prim', f: function () {
+        var n = (Modal.valor || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        Nuvem.salvar(true, null, n || nome + ' (cópia)');
+      } }]
+    });
+    var i = $('#sc-nome'); i.focus(); i.select();
+  },
+
+  /* Troca o boletim em memoria e redesenha tudo. */
+  mostrar: function (aviso) {
+    $('#nome-boletim').value = Estado.boletim.nome;
+    if (Estado.previa) { Menu.alternarPrevia(); }
+    Canvas.render(); Painel.render(); Menu.atualizar(); Nuvem.pintar();
+    if (aviso) { Menu.avisar(aviso); }
+  },
+
+  liberarAtual: function () {
+    if (Estado.id) { google.script.run.withFailureHandler(function () {}).liberarBoletim(Estado.id); }
+  },
+
+  novo: function () {
+    Nuvem.proteger(function () {
+      Modal.abrir({
+        titulo: 'Novo boletim', texto: 'Comece pelo modelo semanal (cabeçalho, KPIs, entregas, erros, roadmap e rodapé) ou por um boletim em branco.',
+        botoes: [{ r: 'Cancelar' }, { r: 'Em branco', f: function () { Nuvem.criar('branco'); } }, { r: 'Modelo semanal', cls: 'bt-prim', f: function () { Nuvem.criar('semanal'); } }]
+      });
+    });
+  },
+  criar: function (tipo) {
+    Nuvem.liberarAtual();
+    Estado.novo(tipo); Nuvem.hora = '';
+    Nuvem.mostrar('Novo boletim criado.');
+  },
+
+  /* ---- Abrir ---- */
+  abrir: function () {
+    Nuvem.proteger(function () {
+      Modal.abrir({ titulo: 'Abrir boletim', html: '<p class="dica">Carregando a lista…</p>', largo: true, botoes: [{ r: 'Cancelar' }] });
+      Nuvem.chamar('listarBoletins', null, function (lista) {
+        if (!Modal.aberto) { return; }
+        Modal.corpo(Nuvem.listaHtml(lista));
+      }, function (e) {
+        if (Modal.aberto) { Modal.corpo('<p class="erro">Não foi possível carregar a lista: ' + esc(Nuvem.msg(e)) + '</p>'); }
+      });
+    });
+  },
+  listaHtml: function (lista) {
+    if (!lista.length) { return '<p class="dica">Nenhum boletim salvo ainda. Use “Salvar” para criar o primeiro.</p>'; }
+    return '<ul class="bol-lista">' + lista.map(function (b) {
+      var bloq = b.bloqueadoPor ? ' disabled' : '';
+      return '<li><button type="button" class="bol-item" data-abrir="' + esc(b.id) + '"' + bloq + '>' +
+        '<span class="bol-nome">' + esc(b.nome) + '</span>' +
+        '<span class="bol-meta">' + esc(b.autor) + ' · editado em ' + esc(b.atualizado) + '</span>' +
+        '<span class="bol-tag">' + (b.bloqueadoPor ? 'Em edição por ' + esc(b.bloqueadoPor) : esc(b.status)) + '</span></button></li>';
+    }).join('') + '</ul>';
+  },
+  carregar: function (id) {
+    if (id === Estado.id) { Menu.avisar('Este boletim já está aberto.'); return; }
+    Nuvem.chamar('abrirBoletim', id, function (r) {
+      if (r.bloqueadoPor) { Menu.avisar('Este boletim está em edição por ' + r.bloqueadoPor + '. Tente de novo em alguns minutos.', true); return; }
+      Nuvem.liberarAtual();
+      Estado.carregar(r.boletim, r.id);
+      Nuvem.hora = ''; Nuvem.renovadoEm = Date.now();
+      Nuvem.mostrar('Boletim aberto.');
+    });
+  },
+
+  /* ---- Excluir ---- */
+  excluir: function () {
+    if (!Estado.id) { return; }
+    Modal.abrir({
+      titulo: 'Excluir este boletim?',
+      texto: '“' + (Estado.boletim.nome || 'Sem título') + '” vai para a lixeira do Drive e some da lista. Esta ação não pode ser desfeita aqui.',
+      botoes: [{ r: 'Cancelar' }, { r: 'Excluir', cls: 'bt-perigo', f: function () {
+        Nuvem.chamar('excluirBoletim', Estado.id, function () {
+          Estado.novo(); Nuvem.hora = '';
+          Nuvem.mostrar('Boletim excluído.');
+        });
+      } }]
+    });
+  },
+
+  /* ---- Automatico: salva a cada 60 s com alteracoes; renova o bloqueio a cada ~5 min ---- */
+  tique: function () {
+    if (Nuvem.salvando) { return; }
+    if (Estado.sujo) { Nuvem.salvar(false); return; }
+    if (Estado.id && Date.now() - Nuvem.renovadoEm > 5 * 60000) {
+      Nuvem.renovadoEm = Date.now();
+      Nuvem.chamar('renovarBloqueio', Estado.id, function (r) {
+        if (r.bloqueadoPor) { Menu.avisar('Atenção: ' + r.bloqueadoPor + ' assumiu este boletim. Suas próximas alterações não serão salvas.', true); }
+      }, function () {});
+    }
+  },
+
+  iniciar: function () {
+    $('#bt-abrir').addEventListener('click', Nuvem.abrir);
+    $('#bt-salvar').addEventListener('click', function () { Nuvem.salvar(true); });
+    $('#bt-excluir').addEventListener('click', Nuvem.excluir);
+    $('#bt-salvar-como').addEventListener('click', Nuvem.salvarComo);
+    $('#modal-raiz').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.id === 'sc-nome') { e.preventDefault(); $('#modal-raiz .bt-prim').click(); }
+    });
+    $('#bt-novo').addEventListener('click', Nuvem.novo);
+    $('#modal-raiz').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-abrir]');
+      if (!b || b.disabled) { return; }
+      var id = b.dataset.abrir;
+      Modal.fechar();
+      Nuvem.carregar(id);
+    });
+    setInterval(Nuvem.tique, 60000);
+    window.addEventListener('beforeunload', function (e) {
+      if (Estado.sujo) { e.preventDefault(); e.returnValue = ''; }
+    });
+    Nuvem.pintar();
+  }
+};
+</script>

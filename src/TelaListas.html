@@ -1,0 +1,200 @@
+<script>
+/* Tela "Listas de e-mails": abas por lista, tabela editavel, importacao de planilha. */
+var Listas = {
+  resumo: [],          /* [{lista, total, validos}] vindo do servidor */
+  atual: null,         /* {nome, original, contatos:[{nome,email,ativo}]} ; original = nome salvo ('' se nova) */
+  sujo: false,
+  EMAIL: /^[^\s@,;<>()"]+@[^\s@,;<>()"]+\.[^\s@,;<>()"]{2,}$/,
+  emailOk: function (e) { e = String(e || '').trim(); return e.length <= 254 && Listas.EMAIL.test(e); },
+
+  abrir: function () {
+    Estado.fecharEdicao();
+    document.body.classList.add('em-listas');
+    $('#tela-listas').hidden = false;
+    Listas.carregar(null);
+  },
+  fechar: function () {
+    Listas.protegido(function () {
+      document.body.classList.remove('em-listas');
+      $('#tela-listas').hidden = true;
+      Listas.atual = null; Listas.sujo = false;
+    });
+  },
+  /* Se ha alteracoes na lista aberta, pergunta antes de seguir. */
+  protegido: function (depois) {
+    if (!Listas.sujo) { depois(); return; }
+    Modal.abrir({
+      titulo: 'Há alterações não salvas na lista',
+      texto: 'Salvar a lista “' + (Listas.atual.nome || 'sem nome') + '” antes de continuar?',
+      botoes: [{ r: 'Cancelar' }, { r: 'Descartar', cls: 'bt-perigo', f: function () { Listas.sujo = false; depois(); } },
+        { r: 'Salvar e continuar', cls: 'bt-prim', f: function () { Listas.salvar(depois); } }]
+    });
+  },
+
+  /* Carrega o resumo e abre a lista indicada (ou a primeira; sem listas, uma nova em branco). */
+  carregar: function (nome) {
+    $('#ls-titulo').textContent = 'Listas de e-mails';
+    var hb = $('#ls-hist'); hb.dataset.acao = 'historico'; hb.firstElementChild.textContent = 'Envios realizados';
+    Nuvem.chamar('listarListas', null, function (r) {
+      Listas.resumo = r;
+      var alvo = nome && r.filter(function (x) { return x.lista === nome; })[0] ? nome : (r[0] ? r[0].lista : null);
+      if (alvo) { Listas.abrirLista(alvo); } else { Listas.nova(true); }
+    });
+  },
+  abrirLista: function (nome) {
+    Nuvem.chamar('lerLista', nome, function (r) {
+      Listas.atual = { nome: nome, original: nome, contatos: r.contatos };
+      Listas.sujo = false;
+      Listas.render();
+    });
+  },
+  nova: function (semPerguntar) {
+    var vai = function () {
+      Listas.atual = { nome: '', original: '', contatos: [{ nome: '', email: '', ativo: true }] };
+      Listas.sujo = false;
+      Listas.render();
+      var i = $('#ls-nome'); if (i) { i.focus(); }
+    };
+    if (semPerguntar === true) { vai(); } else { Listas.protegido(vai); }
+  },
+
+  /* ---- desenho ---- */
+  contagem: function () {
+    var c = Listas.atual.contatos, v = 0, inv = 0;
+    c.forEach(function (x) { if (!x.email.trim() && !x.nome.trim()) { return; } if (Listas.emailOk(x.email)) { if (x.ativo) { v++; } } else { inv++; } });
+    return { total: c.filter(function (x) { return x.email.trim() || x.nome.trim(); }).length, validos: v, invalidos: inv };
+  },
+  contador: function () {
+    var n = Listas.contagem(), el = $('#ls-contador');
+    if (el) { el.textContent = n.total + ' contato' + (n.total === 1 ? '' : 's') + ' · ' + n.validos + ' válido' + (n.validos === 1 ? '' : 's') + ' para envio · ' + n.invalidos + ' inválido' + (n.invalidos === 1 ? '' : 's'); }
+  },
+  msgEmail: function (x) {
+    return x.email.trim() && !Listas.emailOk(x.email) ? 'E-mail inválido: não entra no envio' : '';
+  },
+  render: function () {
+    var L = Listas.atual, abas = '';
+    Listas.resumo.forEach(function (r) {
+      abas += '<button type="button" role="tab" class="ls-aba' + (r.lista === L.original ? ' ativa' : '') + '" aria-selected="' + (r.lista === L.original) + '" data-lista="' + esc(r.lista) + '">' + esc(r.lista) + ' <span>' + r.validos + '</span></button>';
+    });
+    if (!L.original) { abas += '<button type="button" role="tab" class="ls-aba ativa" aria-selected="true" disabled>' + esc(L.nome || 'Nova lista') + '</button>'; }
+    abas += '<button type="button" class="ls-aba ls-nova" data-acao="nova">+ Nova lista</button>';
+    $('#ls-abas').innerHTML = abas;
+
+    var linhas = L.contatos.map(function (x, i) {
+      var m = Listas.msgEmail(x);
+      return '<tr data-i="' + i + '"><td class="ls-c-ativo"><input type="checkbox" data-k="ativo" aria-label="Enviar para o contato ' + (i + 1) + '"' + (x.ativo ? ' checked' : '') + '></td>' +
+        '<td><input class="campo" type="text" data-k="nome" aria-label="Nome do contato ' + (i + 1) + '" value="' + esc(x.nome) + '" maxlength="120"></td>' +
+        '<td><input class="campo" type="text" data-k="email" aria-label="E-mail do contato ' + (i + 1) + '" value="' + esc(x.email) + '" maxlength="254"' + (m ? ' aria-invalid="true"' : '') + ' inputmode="email" autocomplete="off">' +
+        '<span class="ls-erro" role="alert"' + (m ? '' : ' hidden') + '>' + esc(m || 'E-mail inválido: não entra no envio') + '</span></td>' +
+        '<td><button type="button" class="bt bt-icone bt-perigo" data-acao="remover" aria-label="Remover contato ' + (i + 1) + '" title="Remover">' + Icones.svg(Icones.lixo) + '</button></td></tr>';
+    }).join('');
+    $('#ls-corpo').innerHTML =
+      '<div class="ls-nome fld"><label for="ls-nome">Nome da lista</label><input id="ls-nome" class="campo" type="text" maxlength="60" value="' + esc(L.nome) + '" placeholder="Ex.: Equipe de Produto"></div>' +
+      '<div class="ls-tabela-wrap"><table class="ls-tabela"><thead><tr><th>Enviar</th><th>Nome</th><th>E-mail</th><th><span class="sr">Remover</span></th></tr></thead><tbody id="ls-linhas">' + linhas + '</tbody></table></div>' +
+      '<div id="ls-contador" class="ls-contador" role="status"></div>' +
+      '<div class="ls-acoes"><button type="button" class="bt" data-acao="add">' + Icones.svg(Icones.mais) + '<span>Adicionar contato</span></button>' +
+      '<button type="button" class="bt" data-acao="importar">' + Icones.svg('<path d="M8 2.5v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10"/>') + '<span>Importar planilha</span></button>' +
+      '<span class="ls-espaco"></span>' +
+      (L.original ? '<button type="button" class="bt bt-perigo" data-acao="excluir">' + Icones.svg(Icones.lixo) + '<span>Excluir lista</span></button>' : '') +
+      '<button type="button" class="bt bt-prim" data-acao="salvar">Salvar lista</button></div>';
+    Listas.contador();
+  },
+
+  /* ---- historico de envios (aba Envios) ---- */
+  historico: function () {
+    Listas.atual = null; Listas.sujo = false;
+    $('#ls-titulo').textContent = 'Envios realizados';
+    var b = $('#ls-hist'); b.dataset.acao = 'listas'; b.firstElementChild.textContent = 'Voltar às listas';
+    $('#ls-abas').innerHTML = '';
+    $('#ls-corpo').innerHTML = '<p class="dica">Carregando…</p>';
+    Nuvem.chamar('listarEnvios', null, function (r) {
+      $('#ls-corpo').innerHTML = !r.length ? '<p class="dica">Nenhum envio registrado ainda. Cada rascunho criado no Gmail aparece aqui.</p>' :
+        '<div class="ls-tabela-wrap"><table class="ls-tabela" id="env-hist"><thead><tr><th>Data</th><th>Boletim</th><th>Quem</th><th>Lista</th><th>Destinatários</th><th>Tipo</th><th>Resultado</th></tr></thead><tbody>' +
+        r.map(function (x) { return '<tr><td>' + esc(x.quando) + '</td><td>' + esc(x.boletim) + '</td><td>' + esc(x.usuario) + '</td><td>' + esc(x.lista) + '</td><td>' + x.qtd + '</td><td>' + esc(x.tipo) + '</td><td>' + esc(x.resultado) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    }, function (e) { $('#ls-corpo').innerHTML = '<p class="erro">Não foi possível carregar o histórico: ' + esc(Nuvem.msg(e)) + '</p>'; });
+  },
+
+  /* ---- acoes ---- */
+  salvar: function (depois) {
+    var L = Listas.atual, nome = L.nome.trim();
+    if (!nome) { Menu.avisar('Dê um nome à lista antes de salvar.', true); var i = $('#ls-nome'); if (i) { i.focus(); } return; }
+    var contatos = L.contatos.filter(function (x) { return x.email.trim() || x.nome.trim(); });
+    Nuvem.chamar('salvarLista', { nomeAntigo: L.original, nome: nome, contatos: contatos }, function (r) {
+      Listas.sujo = false;
+      Menu.avisar('Lista “' + nome + '” salva' + (r.duplicados ? ' (' + r.duplicados + ' e-mail repetido' + (r.duplicados === 1 ? '' : 's') + ' removido' + (r.duplicados === 1 ? '' : 's') + ')' : '') + '.');
+      if (depois) { Listas.resumoAtualizar(); depois(); } else { Listas.carregar(nome); }
+    }, function (e) { Menu.avisar('Não foi possível salvar a lista: ' + Nuvem.msg(e), true); });
+  },
+  resumoAtualizar: function () { Nuvem.chamar('listarListas', null, function (r) { Listas.resumo = r; }, function () {}); },
+  excluir: function () {
+    var L = Listas.atual;
+    Modal.abrir({
+      titulo: 'Excluir a lista “' + L.original + '”?',
+      texto: 'Os contatos desta lista serão apagados da planilha. Esta ação não pode ser desfeita.',
+      botoes: [{ r: 'Cancelar' }, { r: 'Excluir lista', cls: 'bt-perigo', f: function () {
+        Nuvem.chamar('excluirLista', L.original, function () { Listas.sujo = false; Menu.avisar('Lista excluída.'); Listas.carregar(null); });
+      } }]
+    });
+  },
+  importar: function () {
+    Modal.abrir({
+      titulo: 'Importar de uma planilha Google', largo: true,
+      texto: 'Cole o link da planilha. A primeira linha precisa ter as colunas “nome” e “email”. Os contatos entram na tabela para você revisar; nada é salvo até clicar em “Salvar lista”.',
+      html: '<div class="fld"><label for="ls-url">Link da planilha</label><input id="ls-url" class="campo" type="text" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off"></div>',
+      botoes: [{ r: 'Cancelar' }, { r: 'Importar', cls: 'bt-prim', f: function () {
+        var ref = (Modal.dados['ls-url'] || '').trim();
+        if (!ref) { Menu.avisar('Cole o link da planilha.', true); return; }
+        Nuvem.chamar('importarPlanilha', ref, function (r) {
+          var L = Listas.atual, vistos = {};
+          L.contatos = L.contatos.filter(function (x) { return x.email.trim() || x.nome.trim(); });
+          L.contatos.forEach(function (x) { vistos[x.email.trim().toLowerCase()] = true; });
+          var novos = 0, rep = r.duplicados;
+          r.contatos.forEach(function (x) {
+            var k = x.email.trim().toLowerCase();
+            if (k && vistos[k]) { rep++; return; }
+            vistos[k] = true; L.contatos.push({ nome: x.nome, email: x.email, ativo: true }); novos++;
+          });
+          Listas.sujo = true; Listas.render();
+          Menu.avisar(novos + ' contato' + (novos === 1 ? '' : 's') + ' importado' + (novos === 1 ? '' : 's') + ' de “' + r.origem + '”' + (rep ? ' (' + rep + ' repetido' + (rep === 1 ? '' : 's') + ' ignorado' + (rep === 1 ? '' : 's') + ')' : '') + '. Revise e salve a lista.');
+        }, function (e) { Menu.avisar('Não foi possível importar: ' + Nuvem.msg(e), true); });
+      } }]
+    });
+    var i = $('#ls-url'); if (i) { i.focus(); }
+  },
+
+  iniciar: function () {
+    $('#bt-listas').addEventListener('click', Listas.abrir);
+    var t = $('#tela-listas');
+    t.addEventListener('click', function (e) {
+      var ab = e.target.closest('.ls-aba[data-lista]');
+      if (ab) { var nome = ab.dataset.lista; if (Listas.atual && nome === Listas.atual.original) { return; } Listas.protegido(function () { Listas.abrirLista(nome); }); return; }
+      var bt = e.target.closest('[data-acao]');
+      if (!bt) { if (e.target.closest('#ls-voltar')) { Listas.fechar(); } return; }
+      var a = bt.dataset.acao, L = Listas.atual;
+      if (a === 'nova') { Listas.nova(); }
+      else if (a === 'add') { L.contatos.push({ nome: '', email: '', ativo: true }); Listas.sujo = true; Listas.render(); var ins = $$('#ls-linhas tr').pop(); if (ins) { ins.querySelector('[data-k="nome"]').focus(); } }
+      else if (a === 'remover') { var tr = bt.closest('tr'); L.contatos.splice(Number(tr.dataset.i), 1); Listas.sujo = true; Listas.render(); }
+      else if (a === 'salvar') { Listas.salvar(); }
+      else if (a === 'excluir') { Listas.excluir(); }
+      else if (a === 'importar') { Listas.importar(); }
+      else if (a === 'historico') { Listas.protegido(Listas.historico); }
+      else if (a === 'listas') { Listas.carregar(null); }
+    });
+    t.addEventListener('input', function (e) {
+      var el = e.target, L = Listas.atual;
+      if (!L) { return; }
+      if (el.id === 'ls-nome') { L.nome = el.value; Listas.sujo = true; return; }
+      var tr = el.closest('tr[data-i]');
+      if (!tr || !el.dataset.k) { return; }
+      var x = L.contatos[Number(tr.dataset.i)];
+      x[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value;
+      Listas.sujo = true;
+      if (el.dataset.k === 'email') {
+        var m = Listas.msgEmail(x), er = tr.querySelector('.ls-erro');
+        er.hidden = !m; el.setAttribute('aria-invalid', m ? 'true' : 'false');
+      }
+      Listas.contador();
+    });
+  }
+};
+</script>

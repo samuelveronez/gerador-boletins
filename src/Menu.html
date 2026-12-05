@@ -1,0 +1,197 @@
+<script>
+/* Modal proprio (sem alert/confirm/prompt). */
+var Modal = {
+  aberto: false, voltarFoco: null, acoes: [], dados: {},
+  abrir: function (o) {
+    Modal.voltarFoco = document.activeElement;
+    Modal.acoes = o.botoes;
+    var h = '<div class="veu"><div class="modal' + (o.largo ? ' modal-largo' : '') + '" role="dialog" aria-modal="true" aria-labelledby="modal-tit">' +
+      '<h2 id="modal-tit">' + esc(o.titulo) + '</h2>' + (o.texto ? '<p>' + esc(o.texto) + '</p>' : '') +
+      '<div class="modal-corpo">' + (o.html || '') + '</div><div class="modal-acoes">';
+    o.botoes.forEach(function (b, i) { h += '<button type="button" class="bt ' + (b.cls || '') + '" data-mi="' + i + '">' + esc(b.r) + '</button>'; });
+    $('#modal-raiz').innerHTML = h + '</div></div></div>';
+    Modal.aberto = true;
+    var bts = $$('#modal-raiz button');
+    if (bts.length) { bts[0].focus(); }
+  },
+  /* Troca o conteudo do modal aberto (ex.: lista carregada do servidor). */
+  corpo: function (html) {
+    var c = $('#modal-raiz .modal-corpo');
+    if (!c) { return; }
+    c.innerHTML = html;
+    var b = $('#modal-raiz .bol-item:not(:disabled)') || $('#modal-raiz button');
+    if (b) { b.focus(); }
+  },
+  fechar: function () {
+    $('#modal-raiz').innerHTML = '';
+    Modal.aberto = false;
+    if (Modal.voltarFoco && Modal.voltarFoco.focus) { Modal.voltarFoco.focus(); }
+  },
+  iniciar: function () {
+    $('#modal-raiz').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-mi]');
+      if (!b) { return; }
+      var acao = Modal.acoes[Number(b.dataset.mi)], campo = $('#modal-raiz input');
+      Modal.valor = campo ? campo.value : '';
+      Modal.dados = {};
+      $$('#modal-raiz [id]').forEach(function (x) { if (/^(INPUT|SELECT|TEXTAREA)$/.test(x.tagName)) { Modal.dados[x.id] = x.value; } });
+      Modal.fechar();
+      if (acao && acao.f) { acao.f(); }
+    });
+  },
+  tecla: function (e) {
+    if (e.key === 'Escape') { e.preventDefault(); Modal.fechar(); return; }
+    if (e.key === 'Tab') {
+      var bts = $$('#modal-raiz button, #modal-raiz input:not([type=hidden]), #modal-raiz select, #modal-raiz textarea, #modal-raiz a[href]');
+      if (!bts.length) { return; }
+      var i = bts.indexOf(document.activeElement);
+      e.preventDefault();
+      bts[(i + (e.shiftKey ? -1 : 1) + bts.length) % bts.length].focus();
+    }
+  }
+};
+
+/* Ajuda curta. */
+var Ajuda = {
+  abrir: function () {
+    var it = [
+      ['Montar', 'Clique num bloco da lista à esquerda (ou arraste para o boletim). O “+” entre blocos insere naquele ponto.'],
+      ['Editar', 'Clique no texto para escrever direto no boletim. Nos gráficos, dê duplo clique no rótulo ou valor. O painel à direita traz as demais opções.'],
+      ['Imagens', 'Envie um arquivo, arraste, cole um print, use um link https ou reaproveite uma imagem já enviada (“Já enviadas”).'],
+      ['Salvar', 'Ctrl+S salva na nuvem; o app também salva sozinho a cada minuto. Ao recarregar, o último boletim reabre.'],
+      ['Conferir', '“Pré-visualizar” mostra o e-mail como será enviado. Blocos vazios ficam de fora.'],
+      ['Enviar', '“Rascunho no Gmail” cria o rascunho com a lista em cópia oculta. “Copiar boletim” e “Exportar imagem” servem para colar no e-mail.'],
+      ['Listas', 'Em “Listas” você cadastra os destinatários e pode importar de uma planilha Google.']
+    ];
+    Modal.abrir({ titulo: 'Como usar', largo: true, html: '<dl class="ajuda">' + it.map(function (x) { return '<dt>' + esc(x[0]) + '</dt><dd>' + esc(x[1]) + '</dd>'; }).join('') + '</dl>', botoes: [{ r: 'Fechar', cls: 'bt-prim' }] });
+  }
+};
+
+/* Lista de tipos que abre ao clicar no "+" entre blocos. */
+var Insercao = {
+  pos: null, ancora: null,
+  abrir: function (pos, ancora) {
+    var m = $('#menu-ins');
+    Insercao.pos = Number(pos); Insercao.ancora = ancora;
+    m.innerHTML = Blocos.ordem.map(function (t) {
+      return '<button type="button" role="menuitem" data-tipo="' + t + '">' + Blocos.svg(t) + '<span>' + esc(Blocos.tipos[t].rotulo) + '</span></button>';
+    }).join('');
+    m.hidden = false;
+    var r = ancora.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+    var left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    var top = r.bottom + 6;
+    if (top + h > window.innerHeight - 8) { top = Math.max(8, r.top - h - 6); }
+    m.style.left = left + 'px'; m.style.top = top + 'px';
+    m.querySelector('button').focus();
+  },
+  fechar: function () { $('#menu-ins').hidden = true; Insercao.ancora = null; },
+  aberto: function () { return !$('#menu-ins').hidden; },
+  iniciar: function () {
+    var m = $('#menu-ins');
+    m.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-tipo]');
+      if (!b) { return; }
+      var pos = Insercao.pos;
+      Insercao.fechar();
+      Acoes.adicionar(b.dataset.tipo, pos);
+    });
+    m.addEventListener('keydown', function (e) {
+      var bts = $$('button', m), i = bts.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); Insercao.fechar(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); bts[(i + 1) % bts.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); bts[(i - 1 + bts.length) % bts.length].focus(); }
+      else if (e.key === 'Tab') { Insercao.fechar(); }
+    });
+    document.addEventListener('mousedown', function (e) {
+      if (Insercao.aberto() && !e.target.closest('#menu-ins') && !e.target.closest('.ins')) { Insercao.fechar(); }
+    });
+    window.addEventListener('resize', Insercao.fechar);
+    window.addEventListener('scroll', Insercao.fechar, true);
+  }
+};
+
+var Icones = {
+  svg: function (d, tam) {
+    return '<svg width="' + (tam || 16) + '" height="' + (tam || 16) + '" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  },
+  olho: '<path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>',
+  lapis: '<path d="M10.5 2.5l3 3L5.5 13.5H2.5v-3l8-8z"/>',
+  mais: '<path d="M8 3v10M3 8h10"/>',
+  pasta: '<path d="M2 4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 1.5h5A1.5 1.5 0 0 1 14 6v6a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12V4.5z"/>',
+  cima: '<path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/>',
+  baixo: '<path d="M8 3v10M3.5 8.5L8 13l4.5-4.5"/>',
+  copiar: '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2A1.5 1.5 0 0 0 9 2H4a1.5 1.5 0 0 0-1.5 1.5V9A1.5 1.5 0 0 0 4 10.5h1.5"/>',
+  lixo: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M7 7v4M9 7v4"/>',
+  imagem: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/>'
+};
+
+var Menu = {
+  timer: null,
+  avisar: function (msg, erro) {
+    var a = $('#aviso');
+    a.textContent = msg; a.hidden = false;
+    a.classList.toggle('aviso-erro', !!erro);
+    clearTimeout(Menu.timer);
+    Menu.timer = setTimeout(function () { a.hidden = true; }, erro ? 9000 : 5000);
+  },
+  atualizar: function () {
+    $('#bt-desfazer').disabled = !Estado.desfazer.length;
+    $('#bt-refazer').disabled = !Estado.refazer.length;
+    var p = $('#bt-previa');
+    p.setAttribute('aria-pressed', Estado.previa ? 'true' : 'false');
+    p.innerHTML = Icones.svg(Estado.previa ? Icones.lapis : Icones.olho) + '<span>' + (Estado.previa ? 'Voltar a editar' : 'Pré-visualizar') + '</span>';
+  },
+  alternarPrevia: function () {
+    Estado.fecharEdicao();
+    Insercao.fechar();
+    Estado.previa = !Estado.previa;
+    document.body.classList.toggle('previa', Estado.previa);
+    $('#previa-cab').hidden = !Estado.previa;
+    if (!Estado.previa) { Preview.sair(); }
+    if (Estado.previa) {
+      $('#previa-de').textContent = Estado.usuario || '(sua conta Google)';
+      $('#previa-assunto').textContent = Estado.config.assunto_padrao || '';
+    }
+    Canvas.render(); Menu.atualizar();
+  },
+  iniciar: function () {
+    Modal.iniciar();
+    Insercao.iniciar();
+    var pal = '<h2>Blocos</h2><p class="dica">Clique para inserir ou arraste para o canvas.</p>';
+    Blocos.grupos.forEach(function (g) {
+      pal += '<h3 class="pal-grupo">' + esc(g.r) + '</h3>';
+      g.t.forEach(function (t) {
+        pal += '<button type="button" class="pal-bt" data-add="' + t + '"><span class="pal-ic">' + Blocos.svg(t) + '</span><span class="pal-tx">' + esc(Blocos.tipos[t].rotulo) + '</span>' +
+          '<svg class="pal-grip" width="10" height="14" viewBox="0 0 10 14" aria-hidden="true"><circle cx="2.5" cy="3" r="1.2" fill="currentColor"/><circle cx="7.5" cy="3" r="1.2" fill="currentColor"/><circle cx="2.5" cy="7" r="1.2" fill="currentColor"/><circle cx="7.5" cy="7" r="1.2" fill="currentColor"/><circle cx="2.5" cy="11" r="1.2" fill="currentColor"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/></svg></button>';
+      });
+    });
+    $('#paleta').innerHTML = pal;
+    $('#paleta').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-add]');
+      if (b && !Canvas.suprimirClique) { Acoes.adicionar(b.dataset.add); }
+    });
+    $('#bt-desfazer').addEventListener('click', function () { Estado.voltar(); });
+    $('#bt-refazer').addEventListener('click', function () { Estado.avancar(); });
+    $('#bt-previa').addEventListener('click', Menu.alternarPrevia);
+    $('#bt-ajuda').addEventListener('click', Ajuda.abrir);
+    var topo = document.querySelector('.topo');
+    var ajusta = function () { document.documentElement.style.setProperty('--topo-h', topo.offsetHeight + 'px'); };
+    ajusta(); window.addEventListener('resize', ajusta);
+    if (window.ResizeObserver) { new ResizeObserver(ajusta).observe(topo); }
+    $('#nome-boletim').addEventListener('input', function (e) { Estado.boletim.nome = e.target.value; Estado.sujo = true; });
+    $('#usuario').textContent = Estado.usuario;
+    $('#nome-boletim').value = Estado.boletim.nome;
+
+    document.addEventListener('keydown', function (e) {
+      if (Modal.aberto) { Modal.tecla(e); return; }
+      if (document.body.classList.contains('em-listas')) { return; }
+      var ctrl = e.ctrlKey || e.metaKey, k = (e.key || '').toLowerCase();
+      if (k === 's' && ctrl) { e.preventDefault(); Nuvem.salvar(true); return; }
+      if (!ctrl || e.target.id === 'nome-boletim') { return; }
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); Estado.voltar(); }
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); Estado.avancar(); }
+    });
+    Menu.atualizar();
+  }
+};
+</script>

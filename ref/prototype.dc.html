@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Editor de boletins</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;font-family:'Porto Roobert','Inter',Arial,sans-serif;color:#1f1f1f}
+button,input,select,textarea{font:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #0046c0;outline-offset:2px}
+button:disabled{cursor:not-allowed;opacity:.5}
+.ed,.ro,.edw{display:block;width:100%;box-sizing:border-box;resize:none;overflow:hidden;field-sizing:content;border:1px solid transparent;border-radius:4px;background:transparent;padding:0 2px;margin:0;font-family:inherit;color:inherit;text-align:inherit}
+.ed:hover{border-color:#aab1b7}
+.ed:focus{outline:2px solid #0046c0;background:#f1fafc}
+.edw:hover{border-color:#ffffff}
+.edw:focus{outline:2px solid #ffffff}
+.ro{pointer-events:none}
+</style>
+</helmet>
+<div style="position:relative;min-height:940px;background:#f5f7f8;display:flex;flex-direction:column">
+
+<header style="display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px;padding:12px 24px;background:#ffffff;border-bottom:1px solid #dde2e6">
+  <div style="display:flex;align-items:center;gap:12px">
+    <div style="width:138px;height:32px;border:1px dashed #737a82;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:12px;color:#4a4f55">Logo Porto (PNG)</div>
+    <div>
+      <div style="font-size:16px;font-weight:600;line-height:1.2">Gerador de Boletins</div>
+      <div style="font-size:12px;color:#4a4f55;margin-top:2px">{{ nome }}</div>
+    </div>
+  </div>
+  <nav aria-label="Menu do boletim" style="display:flex;flex-wrap:wrap;gap:8px;flex:1 1 auto">
+    <sc-for list="{{ menu }}" as="m" hint-placeholder-count="8">
+      <button type="button" onClick="{{ m.run }}" style="min-height:44px;padding:0 16px;border-radius:8px;font-size:14px;font-weight:500;background:{{ m.bg }};color:{{ m.fg }};border:1px solid {{ m.bd }}">{{ m.label }}</button>
+    </sc-for>
+  </nav>
+  <div style="font-size:12px;color:#4a4f55">Salvo às {{ savedAt }}</div>
+</header>
+
+<sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+  <div role="status" style="margin:12px 24px 0;padding:12px 16px;border-radius:8px;background:#e9f4fc;color:#0046c0;border:1px solid #dde2e6;font-size:14px">{{ toast }}</div>
+</sc-if>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px;padding:16px 24px 32px;align-items:flex-start;flex:1">
+
+  <sc-if value="{{ edit }}" hint-placeholder-val="{{ true }}">
+  <aside aria-label="Blocos" style="flex:0 0 220px;box-sizing:border-box;background:#ffffff;border:1px solid #dde2e6;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px">
+    <div style="font-size:16px;font-weight:600">Blocos</div>
+    <sc-for list="{{ palette }}" as="p" hint-placeholder-count="14">
+      <sc-if value="{{ p.isHead }}"><div style="font-size:12px;font-weight:500;color:#4a4f55;margin-top:8px">{{ p.label }}</div></sc-if>
+      <sc-if value="{{ p.isItem }}"><button type="button" onClick="{{ p.add }}" style="min-height:44px;text-align:left;padding:0 12px;border-radius:8px;background:#ffffff;border:1px solid #dde2e6;font-size:14px;color:#1f1f1f">+ {{ p.label }}</button></sc-if>
+    </sc-for>
+  </aside>
+  </sc-if>
+
+  <main style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;align-items:center;gap:12px">
+
+    <sc-if value="{{ preview }}" hint-placeholder-val="{{ false }}">
+      <div style="width:100%;max-width:640px;box-sizing:border-box;background:#ffffff;border:1px solid #dde2e6;border-radius:12px;padding:12px 16px;font-size:14px;line-height:1.6">
+        <div><span style="color:#4a4f55">De:</span> você (conta Google de quem criar o rascunho)</div>
+        <div><span style="color:#4a4f55">Cco:</span> {{ listaNome }} · {{ listaQtd }} contatos</div>
+        <div><span style="color:#4a4f55">Assunto:</span> {{ assunto }}</div>
+      </div>
+    </sc-if>
+
+    <div style="width:100%;max-width:640px;box-sizing:border-box;background:#ffffff;border:1px solid #dde2e6;border-radius:12px;padding:8px 0">
+      <sc-for list="{{ blocks }}" as="b" hint-placeholder-count="5">
+        <div style="position:relative;padding:8px 24px">
+          <sc-if value="{{ b.edit }}">
+            <div style="display:flex;gap:8px;margin-bottom:6px">
+              <button type="button" onClick="{{ b.select }}" style="min-height:32px;padding:0 12px;border-radius:999px;border:1px solid #dde2e6;background:#f1fafc;color:#0046c0;font-size:12px;font-weight:500">{{ b.label }}</button>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.is_cabecalho }}">
+            <div style="padding:4px 0">
+              <textarea rows="1" aria-label="Período" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.periodo }}" onChange="{{ b.on.periodo }}" style="font-size:12px;line-height:1.4;color:#4a4f55;margin-bottom:6px"></textarea>
+              <textarea rows="1" aria-label="Título do boletim" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.titulo }}" onChange="{{ b.on.titulo }}" style="font-size:28px;line-height:1.2;font-weight:600;color:#0046c0"></textarea>
+              <textarea rows="1" aria-label="Subtítulo" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.subtitulo }}" onChange="{{ b.on.subtitulo }}" style="font-size:14px;line-height:1.5;color:#4a4f55;margin-top:6px"></textarea>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.is_destaque }}">
+            <div style="background:#f1fafc;border-radius:12px;padding:16px 20px">
+              <textarea rows="1" aria-label="Rótulo do destaque" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.rotulo }}" onChange="{{ b.on.rotulo }}" style="font-size:12px;line-height:1.4;font-weight:500;color:#0046c0;margin-bottom:6px"></textarea>
+              <textarea rows="1" aria-label="Mensagem executiva" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.texto }}" onChange="{{ b.on.texto }}" style="font-size:16px;line-height:1.5"></textarea>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.is_titulo }}">
+            <textarea rows="1" aria-label="Título da seção" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.texto }}" onChange="{{ b.on.texto }}" style="font-size:24px;line-height:1.25;font-weight:600"></textarea>
+          </sc-if>
+
+          <sc-if value="{{ b.is_texto }}">
+            <textarea rows="1" aria-label="Texto" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.texto }}" onChange="{{ b.on.texto }}" style="font-size:16px;line-height:1.5"></textarea>
+          </sc-if>
+
+          <sc-if value="{{ b.is_divisoria }}"><hr style="border:0;border-top:1px solid #dde2e6;margin:8px 0"></sc-if>
+
+          <sc-if value="{{ b.is_kpis }}">
+            <div style="display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:12px">
+              <sc-for list="{{ b.kpis }}" as="k" hint-placeholder-count="3">
+                <div style="border:1px solid #dde2e6;border-radius:12px;padding:16px;background:#ffffff">
+                  <textarea rows="1" aria-label="Valor do KPI" class="{{ k.cls }}" readOnly="{{ k.ro }}" value="{{ k.value }}" onChange="{{ k.ov }}" style="font-size:40px;line-height:1.1;font-weight:600;color:#0046c0"></textarea>
+                  <textarea rows="1" aria-label="Rótulo do KPI" class="{{ k.cls }}" readOnly="{{ k.ro }}" value="{{ k.label }}" onChange="{{ k.ol }}" style="font-size:14px;line-height:1.5;margin-top:6px"></textarea>
+                  <textarea rows="1" aria-label="Variação do KPI" class="{{ k.cls }}" readOnly="{{ k.ro }}" value="{{ k.delta }}" onChange="{{ k.od }}" style="font-size:14px;line-height:1.5;font-weight:500;margin-top:8px;color:{{ k.color }}"></textarea>
+                  <textarea rows="1" aria-label="Comparativo" class="{{ k.cls }}" readOnly="{{ k.ro }}" value="{{ k.cmp }}" onChange="{{ k.oc }}" style="font-size:12px;line-height:1.4;color:#4a4f55"></textarea>
+                </div>
+              </sc-for>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.is_grafico_linha }}">
+            <div style="border:1px solid #dde2e6;border-radius:12px;padding:16px">
+              <textarea rows="1" aria-label="Título do gráfico" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.titulo }}" onChange="{{ b.on.titulo }}" style="font-size:16px;line-height:1.4;font-weight:600;margin-bottom:8px"></textarea>
+              <svg viewBox="0 0 560 150" role="img" aria-label="Gráfico de linha" style="width:100%;height:auto;display:block">
+                <line x1="0" y1="130" x2="560" y2="130" stroke="#dde2e6" stroke-width="1"></line>
+                <polyline points="{{ b.line.points }}" fill="none" stroke="#0046c0" stroke-width="3" stroke-linejoin="round"></polyline>
+                <sc-for list="{{ b.line.dots }}" as="d" hint-placeholder-count="6">
+                  <circle cx="{{ d.cx }}" cy="{{ d.cy }}" r="5" fill="#ffffff" stroke="#0046c0" stroke-width="3"></circle>
+                </sc-for>
+              </svg>
+              <div style="display:flex;gap:4px">
+                <sc-for list="{{ b.cols }}" as="c" hint-placeholder-count="6">
+                  <div style="flex:1 1 0;min-width:0;text-align:center">
+                    <textarea rows="1" aria-label="Valor" class="{{ c.cls }}" readOnly="{{ c.ro }}" value="{{ c.val }}" onChange="{{ c.ov }}" style="font-size:12px;line-height:1.4;font-weight:500"></textarea>
+                    <textarea rows="1" aria-label="Rótulo" class="{{ c.cls }}" readOnly="{{ c.ro }}" value="{{ c.label }}" onChange="{{ c.ol }}" style="font-size:12px;line-height:1.4;color:#4a4f55"></textarea>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.is_grafico_barras }}">
+            <div style="border:1px solid #dde2e6;border-radius:12px;padding:16px">
+              <textarea rows="1" aria-label="Título do gráfico" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.titulo }}" onChange="{{ b.on.titulo }}" style="font-size:16px;line-height:1.4;font-weight:600;margin-bottom:12px"></textarea>
+              <div style="display:flex;align-items:flex-end;gap:12px;height:160px;border-bottom:1px solid #dde2e6">
+                <sc-for list="{{ b.cols }}" as="c" hint-placeholder-count="4">
+                  <div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%">
+                    <textarea rows="1" aria-label="Valor" class="{{ c.cls }}" readOnly="{{ c.ro }}" value="{{ c.val }}" onChange="{{ c.ov }}" style="font-size:12px;line-height:1.4;font-weight:500;text-align:center;margin-bottom:2px"></textarea>
+                    <div style="width:100%;max-width:56px;background:#0046c0;border-radius:4px 4px 0 0;height:{{ c.h }}px"></div>
+                  </div>
+                </sc-for>
+              </div>
+              <div style="display:flex;gap:12px;margin-top:6px">
+                <sc-for list="{{ b.cols }}" as="c" hint-placeholder-count="4">
+                  <div style="flex:1 1 0;min-width:0"><textarea rows="1" aria-label="Rótulo" class="{{ c.cls }}" readOnly="{{ c.ro }}" value="{{ c.label }}" onChange="{{ c.ol }}" style="font-size:12px;line-height:1.4;color:#4a4f55;text-align:center"></textarea></div>
+                </sc-for>
+              </div>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.is_mockup }}">
+            <div>
+              <textarea rows="1" aria-label="Título do mockup" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.titulo }}" onChange="{{ b.on.titulo }}" style="font-size:20px;line-height:1.3;font-weight:500;margin-bottom:8px"></textarea>
+              <sc-if value="{{ b.edit }}">
+                <div role="group" aria-label="Tipo de tela" style="display:inline-flex;gap:0;margin-bottom:12px;border:1px solid #737a82;border-radius:8px;overflow:hidden">
+                  <button type="button" aria-pressed="{{ b.mock.isDesk }}" onClick="{{ b.mock.setDesk }}" style="min-height:32px;padding:0 14px;border:0;font-size:12px;font-weight:500;background:{{ b.mock.deskBg }};color:{{ b.mock.deskFg }}">Desktop</button>
+                  <button type="button" aria-pressed="{{ b.mock.isMob }}" onClick="{{ b.mock.setMob }}" style="min-height:32px;padding:0 14px;border:0;border-left:1px solid #737a82;font-size:12px;font-weight:500;background:{{ b.mock.mobBg }};color:{{ b.mock.mobFg }}">Mobile</button>
+                </div>
+              </sc-if>
+              <div style="background:#f5f7f8;border-radius:12px;padding:24px 16px;display:flex;justify-content:center">
+                <sc-if value="{{ b.mock.isDesk }}">
+                  <div style="width:100%;background:#ffffff;border:1px solid #737a82;border-radius:12px;overflow:hidden">
+                    <div style="display:flex;align-items:center;gap:6px;padding:8px 12px;background:#dde2e6">
+                      <span style="width:10px;height:10px;border-radius:50%;background:#c84c4c"></span><span style="width:10px;height:10px;border-radius:50%;background:#d79324"></span><span style="width:10px;height:10px;border-radius:50%;background:#328a62"></span>
+                      <div style="flex:1;margin-left:8px;background:#ffffff;border-radius:999px;padding:2px 12px"><textarea rows="1" aria-label="Endereço da tela" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.endereco }}" onChange="{{ b.on.endereco }}" style="font-size:12px;line-height:1.5;color:#4a4f55"></textarea></div>
+                    </div>
+                    <div onDrop="{{ b.media.drop }}" onDragOver="{{ b.media.over }}" onDragLeave="{{ b.media.leave }}" onPaste="{{ b.media.paste }}" onClick="{{ b.media.focus }}" tabindex="0" role="button" aria-label="{{ b.media.aria }}" style="min-height:220px;border-radius:0;border-width:0;background:{{ b.media.bg }};outline:none;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;color:#4a4f55;"><sc-if value="{{ b.media.has }}"><img src="{{ b.f.src }}" alt="{{ b.f.legenda }}" style="width:100%;height:{{ b.media.imgH }};object-fit:cover;object-position:top;display:block"></sc-if><sc-if value="{{ b.media.none }}"><span style="padding:8px">{{ b.media.hint }}</span></sc-if></div>
+                  </div>
+                </sc-if>
+                <sc-if value="{{ b.mock.isMob }}">
+                  <div style="width:200px;background:#1f1f1f;border-radius:28px;padding:10px">
+                    <div style="background:#ffffff;border-radius:20px;overflow:hidden">
+                      <div style="display:flex;justify-content:center;padding:6px 0 2px"><div style="width:56px;height:6px;border-radius:999px;background:#1f1f1f"></div></div>
+                      <div style="padding:6px 12px 4px;text-align:center"><textarea rows="1" aria-label="Título da tela" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.endereco }}" onChange="{{ b.on.endereco }}" style="font-size:12px;line-height:1.5;font-weight:600;text-align:center"></textarea></div>
+                      <div onDrop="{{ b.media.drop }}" onDragOver="{{ b.media.over }}" onDragLeave="{{ b.media.leave }}" onPaste="{{ b.media.paste }}" onClick="{{ b.media.focus }}" tabindex="0" role="button" aria-label="{{ b.media.aria }}" style="height:300px;border-radius:0;background:{{ b.media.bg }};outline:none;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;color:#4a4f55;"><sc-if value="{{ b.media.has }}"><img src="{{ b.f.src }}" alt="{{ b.f.legenda }}" style="width:100%;height:{{ b.media.imgH }};object-fit:cover;object-position:top;display:block"></sc-if><sc-if value="{{ b.media.none }}"><span style="padding:8px">{{ b.media.hint }}</span></sc-if></div>
+                    </div>
+                  </div>
+                </sc-if>
+              </div>
+              <textarea rows="1" aria-label="Legenda" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.legenda }}" onChange="{{ b.on.legenda }}" style="font-size:12px;line-height:1.4;color:#4a4f55;margin-top:6px"></textarea>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.isMedia }}">
+            <div>
+              <div onDrop="{{ b.media.drop }}" onDragOver="{{ b.media.over }}" onDragLeave="{{ b.media.leave }}" onPaste="{{ b.media.paste }}" onClick="{{ b.media.focus }}" tabindex="0" role="button" aria-label="{{ b.media.aria }}" style="min-height:180px;border-radius:12px;border:{{ b.media.border }};background:{{ b.media.bg }};outline:none;overflow:hidden;cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;color:#4a4f55;font-size:14px;"><sc-if value="{{ b.media.has }}"><img src="{{ b.f.src }}" alt="{{ b.f.legenda }}" style="width:100%;height:{{ b.media.imgH }};object-fit:cover;object-position:top;display:block"></sc-if><sc-if value="{{ b.media.none }}"><span style="padding:8px">{{ b.media.hint }}</span></sc-if></div>
+              <textarea rows="1" aria-label="Legenda" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.legenda }}" onChange="{{ b.on.legenda }}" style="font-size:12px;line-height:1.4;color:#4a4f55;margin-top:6px"></textarea>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.is_entregas }}">
+            <div>
+              <textarea rows="1" aria-label="Título da tabela" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.titulo }}" onChange="{{ b.on.titulo }}" style="font-size:20px;line-height:1.3;font-weight:500;margin-bottom:8px"></textarea>
+              <table style="width:100%;border-collapse:collapse;font-size:14px">
+                <thead><tr style="background:#f5f7f8">
+                  <th scope="col" style="padding:6px 8px;text-align:left"><textarea rows="1" aria-label="Cabeçalho da coluna 1" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.h1 }}" onChange="{{ b.on.h1 }}" style="font-size:12px;line-height:1.4;font-weight:500;color:#4a4f55"></textarea></th>
+                  <th scope="col" style="padding:6px 8px;text-align:left"><textarea rows="1" aria-label="Cabeçalho da coluna 2" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.h2 }}" onChange="{{ b.on.h2 }}" style="font-size:12px;line-height:1.4;font-weight:500;color:#4a4f55"></textarea></th>
+                </tr></thead>
+                <tbody>
+                  <sc-for list="{{ b.rows }}" as="r" hint-placeholder-count="3">
+                    <tr style="border-bottom:1px solid #dde2e6">
+                      <td style="padding:6px 8px"><textarea rows="1" aria-label="Entrega" class="{{ r.cls }}" readOnly="{{ r.ro }}" value="{{ r.a }}" onChange="{{ r.oa }}" style="font-size:14px;line-height:1.5"></textarea></td>
+                      <td style="padding:6px 8px"><span style="display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;background:{{ r.farol.bg }};color:{{ r.farol.ink }}"><span style="width:8px;height:8px;border-radius:50%;background:{{ r.farol.dot }}"></span><textarea rows="1" aria-label="Status" class="{{ r.cls }}" readOnly="{{ r.ro }}" value="{{ r.b }}" onChange="{{ r.ob }}" style="width:auto;min-width:6ch;font-size:12px;line-height:1.5;font-weight:500"></textarea></span></td>
+                    </tr>
+                  </sc-for>
+                </tbody>
+              </table>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.is_erros }}">
+            <div>
+              <textarea rows="1" aria-label="Título da tabela" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.titulo }}" onChange="{{ b.on.titulo }}" style="font-size:20px;line-height:1.3;font-weight:500;margin-bottom:8px"></textarea>
+              <table style="width:100%;border-collapse:collapse;font-size:14px">
+                <thead><tr style="background:#f5f7f8">
+                  <th scope="col" style="padding:6px 8px;text-align:left"><textarea rows="1" aria-label="Cabeçalho da coluna 1" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.h1 }}" onChange="{{ b.on.h1 }}" style="font-size:12px;line-height:1.4;font-weight:500;color:#4a4f55"></textarea></th>
+                  <th scope="col" style="padding:6px 8px;text-align:left"><textarea rows="1" aria-label="Cabeçalho da coluna 2" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.h2 }}" onChange="{{ b.on.h2 }}" style="font-size:12px;line-height:1.4;font-weight:500;color:#4a4f55"></textarea></th>
+                  <th scope="col" style="padding:6px 8px;text-align:left"><textarea rows="1" aria-label="Cabeçalho da coluna 3" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.h3 }}" onChange="{{ b.on.h3 }}" style="font-size:12px;line-height:1.4;font-weight:500;color:#4a4f55"></textarea></th>
+                </tr></thead>
+                <tbody>
+                  <sc-for list="{{ b.rows }}" as="r" hint-placeholder-count="2">
+                    <tr style="border-bottom:1px solid #dde2e6">
+                      <td style="padding:6px 8px"><textarea rows="1" aria-label="Erro" class="{{ r.cls }}" readOnly="{{ r.ro }}" value="{{ r.a }}" onChange="{{ r.oa }}" style="font-size:14px;line-height:1.5"></textarea></td>
+                      <td style="padding:6px 8px"><textarea rows="1" aria-label="Previsão" class="{{ r.cls }}" readOnly="{{ r.ro }}" value="{{ r.b }}" onChange="{{ r.ob }}" style="font-size:14px;line-height:1.5"></textarea></td>
+                      <td style="padding:6px 8px"><span style="display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;background:{{ r.farol.bg }};color:{{ r.farol.ink }}"><span style="width:8px;height:8px;border-radius:50%;background:{{ r.farol.dot }}"></span><textarea rows="1" aria-label="Severidade" class="{{ r.cls }}" readOnly="{{ r.ro }}" value="{{ r.c }}" onChange="{{ r.oc }}" style="width:auto;min-width:6ch;font-size:12px;line-height:1.5;font-weight:500"></textarea></span></td>
+                    </tr>
+                  </sc-for>
+                </tbody>
+              </table>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.is_botao }}">
+            <div style="display:inline-block;padding:8px 14px;border-radius:8px;background:#0046c0"><textarea rows="1" aria-label="Texto do botão" class="{{ b.clsw }}" readOnly="{{ b.ro }}" value="{{ b.f.texto }}" onChange="{{ b.on.texto }}" style="width:auto;min-width:8ch;font-size:14px;line-height:1.5;font-weight:500;color:#ffffff"></textarea></div>
+          </sc-if>
+
+          <sc-if value="{{ b.is_rodape }}">
+            <div style="border-top:1px solid #dde2e6;padding-top:12px">
+              <textarea rows="1" aria-label="Contato" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.contato }}" onChange="{{ b.on.contato }}" style="font-size:14px;line-height:1.5;font-weight:500"></textarea>
+              <textarea rows="1" aria-label="Texto do rodapé" class="{{ b.cls }}" readOnly="{{ b.ro }}" value="{{ b.f.texto }}" onChange="{{ b.on.texto }}" style="font-size:12px;line-height:1.4;color:#4a4f55;margin-top:4px"></textarea>
+            </div>
+          </sc-if>
+
+          <sc-if value="{{ b.showSel }}"><div style="position:absolute;top:2px;bottom:2px;left:8px;right:8px;border:2px solid #0046c0;border-radius:12px;pointer-events:none"></div></sc-if>
+        </div>
+      </sc-for>
+    </div>
+  </main>
+
+  <sc-if value="{{ edit }}" hint-placeholder-val="{{ true }}">
+  <aside aria-label="Propriedades" style="flex:0 0 300px;box-sizing:border-box;background:#ffffff;border:1px solid #dde2e6;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:12px">
+    <div style="font-size:16px;font-weight:600">Propriedades</div>
+    <sc-if value="{{ noSel }}"><p style="margin:0;font-size:14px;color:#4a4f55;line-height:1.5">Selecione um bloco no canvas para editar. Qualquer texto do boletim também pode ser editado direto no canvas.</p></sc-if>
+    <sc-if value="{{ hasSel }}">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div style="font-size:12px;font-weight:500;color:#0046c0">{{ selLabel }}</div>
+        <sc-if value="{{ noFields }}"><p style="margin:0;font-size:14px;color:#4a4f55">Este bloco não tem campos para editar.</p></sc-if>
+        <sc-for list="{{ fields }}" as="fl" hint-placeholder-count="3">
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label for="{{ fl.id }}" style="font-size:12px;font-weight:500;color:#4a4f55">{{ fl.label }}</label>
+            <input id="{{ fl.id }}" value="{{ fl.value }}" onChange="{{ fl.onChange }}" style="box-sizing:border-box;width:100%;min-height:44px;padding:0 12px;border:1px solid #737a82;border-radius:8px;font-size:14px;color:#1f1f1f;background:#ffffff">
+          </div>
+        </sc-for>
+
+        <sc-if value="{{ hasRows }}">
+          <div style="display:flex;flex-direction:column;gap:8px;border-top:1px solid #dde2e6;padding-top:12px">
+            <div style="font-size:14px;font-weight:600">{{ repTitle }}</div>
+            <sc-for list="{{ reps }}" as="rp" hint-placeholder-count="3">
+              <div style="border:1px solid #dde2e6;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <span style="font-size:12px;font-weight:500;color:#4a4f55">{{ rp.title }}</span>
+                  <button type="button" disabled="{{ rp.lock }}" onClick="{{ rp.remove }}" style="min-height:44px;padding:0 12px;border-radius:8px;border:1px solid #c84c4c;background:#ffffff;color:#8f2a2a;font-size:12px;font-weight:500">Remover</button>
+                </div>
+                <sc-for list="{{ rp.cells }}" as="c" hint-placeholder-count="2">
+                  <div style="display:flex;flex-direction:column;gap:4px">
+                    <label for="{{ c.id }}" style="font-size:12px;font-weight:500;color:#4a4f55">{{ c.label }}</label>
+                    <sc-if value="{{ c.isText }}"><input id="{{ c.id }}" value="{{ c.value }}" onChange="{{ c.onChange }}" style="box-sizing:border-box;width:100%;min-height:44px;padding:0 12px;border:1px solid #737a82;border-radius:8px;font-size:14px;color:#1f1f1f;background:#ffffff"></sc-if>
+                    <sc-if value="{{ c.isStatus }}">
+                      <select id="{{ c.id }}" value="{{ c.value }}" onChange="{{ c.onChange }}" style="box-sizing:border-box;width:100%;min-height:44px;padding:0 8px;border:1px solid #737a82;border-radius:8px;font-size:14px;color:#1f1f1f;background:#ffffff">
+                        <option value="Concluído">Concluído</option>
+                        <option value="Em andamento">Em andamento</option>
+                        <option value="Atenção">Atenção</option>
+                        <option value="Crítico">Crítico</option>
+                        <option value="Sem avaliação">Sem avaliação</option>
+                      </select>
+                    </sc-if>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-for>
+            <button type="button" onClick="{{ addRow }}" style="min-height:44px;border-radius:8px;border:1px solid #0046c0;background:#ffffff;color:#0046c0;font-size:14px;font-weight:500">+ {{ addLabel }}</button>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ selMock }}">
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <div style="font-size:12px;font-weight:500;color:#4a4f55">Tipo de tela</div>
+            <div role="group" aria-label="Tipo de tela" style="display:flex;border:1px solid #737a82;border-radius:8px;overflow:hidden">
+              <button type="button" aria-pressed="{{ selMock.isDesk }}" onClick="{{ selMock.setDesk }}" style="flex:1;min-height:44px;border:0;font-size:14px;font-weight:500;background:{{ selMock.deskBg }};color:{{ selMock.deskFg }}">Desktop</button>
+              <button type="button" aria-pressed="{{ selMock.isMob }}" onClick="{{ selMock.setMob }}" style="flex:1;min-height:44px;border:0;border-left:1px solid #737a82;font-size:14px;font-weight:500;background:{{ selMock.mobBg }};color:{{ selMock.mobFg }}">Mobile</button>
+            </div>
+          </div>
+        </sc-if>
+        <sc-if value="{{ selMedia }}"><button type="button" onClick="{{ pickMedia }}" style="min-height:44px;border-radius:8px;border:1px solid #737a82;background:#ffffff;font-size:14px;font-weight:500">Trocar arquivo (Drive)</button></sc-if>
+        <div style="display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px;margin-top:4px">
+          <button type="button" onClick="{{ selUp }}" style="min-height:44px;border-radius:8px;border:1px solid #dde2e6;background:#ffffff;font-size:14px">Subir</button>
+          <button type="button" onClick="{{ selDown }}" style="min-height:44px;border-radius:8px;border:1px solid #dde2e6;background:#ffffff;font-size:14px">Descer</button>
+          <button type="button" onClick="{{ selDup }}" style="min-height:44px;border-radius:8px;border:1px solid #dde2e6;background:#ffffff;font-size:14px">Duplicar</button>
+          <button type="button" onClick="{{ selDel }}" style="min-height:44px;border-radius:8px;border:1px solid #c84c4c;background:#ffffff;color:#8f2a2a;font-size:14px;font-weight:500">Remover bloco</button>
+        </div>
+      </div>
+    </sc-if>
+  </aside>
+  </sc-if>
+</div>
+
+<sc-if value="{{ anyModal }}" hint-placeholder-val="{{ false }}">
+  <div style="position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(31,31,31,0.45);display:flex;align-items:flex-start;justify-content:center;padding:64px 16px 16px;box-sizing:border-box">
+
+    <sc-if value="{{ modalAbrir }}">
+      <div role="dialog" aria-label="Abrir boletim" style="width:100%;max-width:620px;background:#ffffff;border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box">
+        <div style="font-size:24px;font-weight:600">Abrir boletim</div>
+        <div style="display:flex;flex-direction:column">
+          <sc-for list="{{ lista_boletins }}" as="x" hint-placeholder-count="4">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 0;border-bottom:1px solid #dde2e6">
+              <div style="flex:1 1 200px">
+                <div style="font-size:16px;font-weight:500">{{ x.nome }}</div>
+                <div style="font-size:12px;color:#4a4f55">{{ x.meta }}</div>
+              </div>
+              <span style="display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:500;background:{{ x.farol.bg }};color:{{ x.farol.ink }}"><span style="width:8px;height:8px;border-radius:50%;background:{{ x.farol.dot }}"></span>{{ x.status }}</span>
+              <button type="button" disabled="{{ x.locked }}" onClick="{{ x.open }}" style="min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #0046c0;background:#ffffff;color:#0046c0;font-size:14px;font-weight:500">Abrir</button>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display:flex;justify-content:flex-end"><button type="button" onClick="{{ closeModal }}" style="min-height:44px;padding:0 16px;border-radius:8px;border:0;background:transparent;color:#0046c0;font-size:14px;font-weight:500">Fechar</button></div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ modalExcluir }}">
+      <div role="dialog" aria-label="Excluir boletim" style="width:100%;max-width:480px;background:#ffffff;border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box">
+        <div style="font-size:24px;font-weight:600">Excluir boletim?</div>
+        <p style="margin:0;font-size:16px;line-height:1.5">O arquivo de “{{ nome }}” vai para a lixeira do Drive e o boletim sai da lista. Dá para restaurar pelo Drive.</p>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" onClick="{{ closeModal }}" style="min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #737a82;background:#ffffff;font-size:14px;font-weight:500">Cancelar</button>
+          <button type="button" onClick="{{ confirmDelete }}" style="min-height:44px;padding:0 16px;border-radius:8px;border:0;background:#c84c4c;color:#1f1f1f;font-size:14px;font-weight:600">Mover para a lixeira</button>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ modalRascunho }}">
+      <div role="dialog" aria-label="Criar rascunho no Gmail" style="width:100%;max-width:560px;background:#ffffff;border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box">
+        <div style="font-size:24px;font-weight:600">Rascunho no Gmail</div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <label for="assunto" style="font-size:12px;font-weight:500;color:#4a4f55">Assunto</label>
+          <input id="assunto" value="{{ assunto }}" onChange="{{ onAssunto }}" style="box-sizing:border-box;width:100%;min-height:44px;padding:0 12px;border:1px solid #737a82;border-radius:8px;font-size:14px">
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div style="font-size:12px;font-weight:500;color:#4a4f55">Lista de e-mails (cópia oculta)</div>
+          <sc-for list="{{ tabs }}" as="l" hint-placeholder-count="3">
+            <button type="button" onClick="{{ l.pick }}" style="min-height:44px;text-align:left;padding:0 12px;border-radius:8px;font-size:14px;color:#1f1f1f;background:{{ l.bg }};border:2px solid {{ l.bd }}">{{ l.nome }} · {{ l.qtd }} contatos válidos</button>
+          </sc-for>
+        </div>
+        <p style="margin:0;font-size:14px;color:#4a4f55;line-height:1.5">{{ resumo }}</p>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" onClick="{{ closeModal }}" style="min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #737a82;background:#ffffff;font-size:14px;font-weight:500">Cancelar</button>
+          <button type="button" onClick="{{ confirmDraft }}" style="min-height:44px;padding:0 16px;border-radius:8px;border:0;background:#0046c0;color:#ffffff;font-size:14px;font-weight:600">Criar rascunho</button>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ modalLista }}">
+      <div role="dialog" aria-label="Lista de e-mails" style="width:100%;max-width:760px;max-height:840px;overflow:auto;background:#ffffff;border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:16px;box-sizing:border-box">
+        <div style="font-size:24px;font-weight:600">Lista de e-mails</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <sc-for list="{{ tabs }}" as="l" hint-placeholder-count="3">
+            <button type="button" onClick="{{ l.pick }}" style="min-height:44px;padding:0 14px;border-radius:999px;font-size:14px;font-weight:500;color:#1f1f1f;background:{{ l.bg }};border:2px solid {{ l.bd }}">{{ l.nome }}</button>
+          </sc-for>
+          <button type="button" onClick="{{ addLista }}" style="min-height:44px;padding:0 14px;border-radius:999px;border:1px solid #0046c0;background:#ffffff;color:#0046c0;font-size:14px;font-weight:500">+ Nova lista</button>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <label for="lista-nome" style="font-size:12px;font-weight:500;color:#4a4f55">Nome da lista</label>
+          <input id="lista-nome" value="{{ listaNome }}" onChange="{{ onListaNome }}" style="box-sizing:border-box;width:100%;min-height:44px;padding:0 12px;border:1px solid #737a82;border-radius:8px;font-size:14px">
+        </div>
+        <div style="font-size:14px;color:#4a4f55">{{ contagem }}</div>
+        <div style="max-height:300px;overflow:auto;border:1px solid #dde2e6;border-radius:12px">
+          <table style="width:100%;border-collapse:collapse;font-size:14px">
+            <thead><tr style="background:#f5f7f8"><th scope="col" style="text-align:left;padding:8px 12px;font-size:12px;font-weight:500;color:#4a4f55">Nome</th><th scope="col" style="text-align:left;padding:8px 12px;font-size:12px;font-weight:500;color:#4a4f55">E-mail</th><th scope="col" style="padding:8px 12px"></th></tr></thead>
+            <tbody>
+              <sc-for list="{{ contatos }}" as="c" hint-placeholder-count="4">
+                <tr style="border-bottom:1px solid #dde2e6">
+                  <td style="padding:6px 8px"><input id="{{ c.idN }}" aria-label="Nome" value="{{ c.nome }}" onChange="{{ c.onNome }}" style="box-sizing:border-box;width:100%;min-height:44px;padding:0 10px;border:1px solid #dde2e6;border-radius:8px;font-size:14px"></td>
+                  <td style="padding:6px 8px">
+                    <input id="{{ c.idE }}" aria-label="E-mail" value="{{ c.email }}" onChange="{{ c.onEmail }}" style="box-sizing:border-box;width:100%;min-height:44px;padding:0 10px;border:1px solid #dde2e6;border-radius:8px;font-size:14px">
+                    <sc-if value="{{ c.invalid }}"><div style="font-size:12px;font-weight:500;color:#8f2a2a;margin-top:2px">E-mail inválido: não entra no envio</div></sc-if>
+                  </td>
+                  <td style="padding:6px 8px;text-align:right"><button type="button" onClick="{{ c.del }}" style="min-height:44px;padding:0 12px;border-radius:8px;border:1px solid #c84c4c;background:#ffffff;color:#8f2a2a;font-size:12px;font-weight:500">Remover</button></td>
+                </tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+        <div><button type="button" onClick="{{ addContato }}" style="min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #0046c0;background:#ffffff;color:#0046c0;font-size:14px;font-weight:500">+ Adicionar contato</button></div>
+        <div style="border-top:1px solid #dde2e6;padding-top:16px;display:flex;flex-direction:column;gap:12px">
+          <div style="font-size:16px;font-weight:600">Importar de uma planilha Google</div>
+          <div style="display:flex;flex-direction:column;gap:4px">
+            <label for="imp-link" style="font-size:12px;font-weight:500;color:#4a4f55">Link da planilha (colunas nome e email)</label>
+            <input id="imp-link" placeholder="https://docs.google.com/spreadsheets/..." style="box-sizing:border-box;width:100%;min-height:44px;padding:0 12px;border:1px solid #737a82;border-radius:8px;font-size:14px">
+          </div>
+          <p style="margin:0;font-size:14px;color:#4a4f55;line-height:1.5">Os contatos importados entram nesta lista e podem ser corrigidos aqui. E-mails repetidos são removidos. Os envios saem sempre em cópia oculta, em lotes de até 50.</p>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" onClick="{{ confirmImport }}" style="min-height:44px;padding:0 16px;border-radius:8px;border:1px solid #737a82;background:#ffffff;font-size:14px;font-weight:500">Importar planilha</button>
+          <button type="button" onClick="{{ saveLista }}" style="min-height:44px;padding:0 16px;border-radius:8px;border:0;background:#0046c0;color:#ffffff;font-size:14px;font-weight:600">Salvar lista</button>
+          <button type="button" onClick="{{ closeModal }}" style="min-height:44px;padding:0 16px;border-radius:8px;border:0;background:transparent;color:#0046c0;font-size:14px;font-weight:500">Fechar</button>
+        </div>
+      </div>
+    </sc-if>
+
+  </div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+const TYPES = {
+  cabecalho: 'Cabeçalho', destaque: 'Destaque da semana', titulo: 'Título de seção', texto: 'Texto',
+  divisoria: 'Linha divisória', kpis: 'KPIs', grafico_linha: 'Gráfico de linha', grafico_barras: 'Gráfico de barras',
+  imagem: 'Imagem', gif: 'GIF', mockup: 'Mockup de tela', entregas: 'Entregas da semana', erros: 'Erros em andamento', botao: 'Botão', rodape: 'Rodapé'
+};
+const DEF = {
+  cabecalho: { titulo: 'Boletim semanal de Produto Digital', subtitulo: 'Sinistro Auto', periodo: 'Semana 49 · 01/12 a 05/12' },
+  destaque: { rotulo: 'Destaque da semana', texto: 'Mensagem executiva em uma frase: onde estamos, o que mudou, o que preocupa e qual decisão é necessária.' },
+  titulo: { texto: 'Título da seção' },
+  texto: { texto: 'Texto livre do boletim. Clique aqui para editar direto no canvas.' },
+  divisoria: {},
+  kpis: { v1: '98,2%', l1: 'SLA de atendimento', d1: '↑ 1,4 p.p.', v2: '32,4%', l2: 'Taxa de conclusão', d2: '↓ 0,8 p.p.', v3: '71', l3: 'NPS', d3: '↑ 3 pts', cmp: 'vs. período anterior' },
+  grafico_linha: { titulo: 'Evolução do indicador principal' },
+  grafico_barras: { titulo: 'Entregas por frente' },
+  imagem: { legenda: 'Legenda da imagem' },
+  gif: { legenda: 'Legenda do GIF' },
+  mockup: { titulo: 'Nova tela de acompanhamento', dispositivo: 'desktop', endereco: 'app.exemplo.com.br/sinistros', legenda: 'Tela em produção desde 03/12.' },
+  entregas: { titulo: 'Entregas da semana', h1: 'Entrega', h2: 'Status' },
+  erros: { titulo: 'Erros em andamento', h1: 'Erro', h2: 'Previsão', h3: 'Severidade' },
+  botao: { texto: 'Abrir material completo', url: 'https://' },
+  rodape: { contato: 'Equipe de Produto Digital · Sinistro Auto', texto: 'Boletim interno. Dados de exemplo no protótipo.' }
+};
+const FIELDS = {
+  cabecalho: [['titulo', 'Título'], ['subtitulo', 'Subtítulo'], ['periodo', 'Período']],
+  destaque: [['rotulo', 'Rótulo'], ['texto', 'Mensagem executiva']],
+  titulo: [['texto', 'Título']],
+  texto: [['texto', 'Texto']],
+  divisoria: [],
+  kpis: [['v1', 'KPI 1: valor'], ['l1', 'KPI 1: rótulo'], ['d1', 'KPI 1: variação'], ['v2', 'KPI 2: valor'], ['l2', 'KPI 2: rótulo'], ['d2', 'KPI 2: variação'], ['v3', 'KPI 3: valor'], ['l3', 'KPI 3: rótulo'], ['d3', 'KPI 3: variação'], ['cmp', 'Comparativo']],
+  grafico_linha: [['titulo', 'Título do gráfico']],
+  grafico_barras: [['titulo', 'Título do gráfico']],
+  imagem: [['legenda', 'Legenda']],
+  gif: [['legenda', 'Legenda']],
+  mockup: [['titulo', 'Título'], ['endereco', 'Endereço ou título da tela'], ['legenda', 'Legenda']],
+  entregas: [['titulo', 'Título da tabela'], ['h1', 'Coluna 1'], ['h2', 'Coluna 2']],
+  erros: [['titulo', 'Título da tabela'], ['h1', 'Coluna 1'], ['h2', 'Coluna 2'], ['h3', 'Coluna 3']],
+  botao: [['texto', 'Texto do botão'], ['url', 'Endereço (URL)']],
+  rodape: [['contato', 'Contato'], ['texto', 'Texto do rodapé']]
+};
+const REP = {
+  grafico_linha: { title: 'Pontos do gráfico', one: 'Ponto', add: 'Adicionar ponto', cols: [['a', 'Rótulo', 'text'], ['b', 'Valor', 'text']], blank: { a: 'Novo', b: '0' },
+    rows: [{ a: 'S44', b: '62' }, { a: 'S45', b: '64' }, { a: 'S46', b: '63' }, { a: 'S47', b: '67' }, { a: 'S48', b: '70' }, { a: 'S49', b: '72' }] },
+  grafico_barras: { title: 'Barras do gráfico', one: 'Barra', add: 'Adicionar barra', cols: [['a', 'Rótulo', 'text'], ['b', 'Valor', 'text']], blank: { a: 'Nova', b: '0' },
+    rows: [{ a: 'GSA', b: '8' }, { a: 'Novos Negócios', b: '5' }, { a: 'Pagamentos', b: '6' }, { a: 'R3', b: '3' }] },
+  entregas: { title: 'Linhas da tabela', one: 'Entrega', add: 'Adicionar entrega', cols: [['a', 'Entrega', 'text'], ['b', 'Status', 'status']], blank: { a: 'Nova entrega', b: 'Em andamento' },
+    rows: [{ a: 'Nova tela de acompanhamento', b: 'Concluído' }, { a: 'Ajuste no fluxo de FNOL', b: 'Em andamento' }, { a: 'Integração com sistema satélite', b: 'Atenção' }] },
+  erros: { title: 'Linhas da tabela', one: 'Erro', add: 'Adicionar erro', cols: [['a', 'Erro', 'text'], ['b', 'Previsão', 'text'], ['c', 'Severidade', 'status']], blank: { a: 'Novo erro', b: '', c: 'Atenção' },
+    rows: [{ a: 'Falha na sincronização de status', b: '09/12', c: 'Crítico' }, { a: 'Mensagem de erro sem tradução', b: '12/12', c: 'Atenção' }] }
+};
+const FAROL = {
+  success: { bg: '#e9f5ef', ink: '#1e5c41', dot: '#328a62' },
+  warning: { bg: '#fff4de', ink: '#7a4f00', dot: '#d79324' },
+  critical: { bg: '#fbeaea', ink: '#8f2a2a', dot: '#c84c4c' },
+  info: { bg: '#e9f4fc', ink: '#0046c0', dot: '#0075d5' },
+  neutral: { bg: '#f5f7f8', ink: '#4a4f55', dot: '#737a82' }
+};
+function farolOf(t) {
+  const s = (t || '').toLowerCase();
+  if (/conclu|entreg|resolvid/.test(s)) return FAROL.success;
+  if (/andam/.test(s)) return FAROL.info;
+  if (/aten/.test(s)) return FAROL.warning;
+  if (/bloq|cr[ií]t|atras/.test(s)) return FAROL.critical;
+  return FAROL.neutral;
+}
+function num(v) { const x = parseFloat(String(v).replace(',', '.')); return isNaN(x) ? 0 : x; }
+function validEmail(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((e || '').trim()); }
+function newBlock(id, type) {
+  const r = REP[type];
+  return { id, type, f: { ...DEF[type] }, rows: r ? r.rows.map((x) => ({ ...x })) : [] };
+}
+const PALETTE = [
+  ['h', 'Estrutura'], ['cabecalho', 'Cabeçalho'], ['titulo', 'Título de seção'], ['divisoria', 'Linha divisória'], ['rodape', 'Rodapé'],
+  ['h', 'Conteúdo'], ['texto', 'Texto'], ['destaque', 'Destaque da semana'], ['botao', 'Botão'],
+  ['h', 'Dados'], ['kpis', 'KPIs'], ['grafico_barras', 'Gráfico de barras'], ['grafico_linha', 'Gráfico de linha'],
+  ['h', 'Acompanhamento'], ['entregas', 'Entregas da semana'], ['erros', 'Erros em andamento'],
+  ['h', 'Mídia'], ['imagem', 'Imagem'], ['gif', 'GIF'], ['mockup', 'Mockup de tela']
+];
+const BOLETINS = [
+  { nome: 'Boletim Semana 49', meta: 'Atualizado hoje, 10:42 · você', status: 'Rascunho', locked: false },
+  { nome: 'Boletim Semana 48', meta: 'Atualizado em 28/11 · você', status: 'Concluído', locked: false },
+  { nome: 'Boletim Semana 47', meta: 'Atualizado em 21/11 · outra pessoa', status: 'Atenção', locked: true, lockText: 'Em edição' },
+  { nome: 'Boletim Semana 46', meta: 'Atualizado em 14/11 · você', status: 'Concluído', locked: false }
+];
+function contatos(n, dom) {
+  const a = [];
+  for (let i = 1; i <= n; i++) a.push({ nome: 'Pessoa ' + i, email: 'pessoa' + i + '@' + dom });
+  return a;
+}
+
+class Component extends DCLogic {
+  state = {
+    drag: "",
+    nome: 'Boletim Semana 49', savedAt: '10:42', toast: '', modal: '', selectedId: 'b3', next: 20, preview: false,
+    assunto: 'Boletim semanal de Produto Digital · Semana 49', lista: 0,
+    listas: [
+      { nome: 'Equipe de Produto', contatos: [...contatos(4, 'exemplo.com.br'), { nome: 'Pessoa 5', email: 'pessoa5@exemplo' }] },
+      { nome: 'Liderança de Sinistro Auto', contatos: contatos(3, 'exemplo.com.br') },
+      { nome: 'Squads e frentes', contatos: contatos(6, 'exemplo.com.br') }
+    ],
+    blocks: ['cabecalho', 'destaque', 'kpis', 'grafico_linha', 'entregas', 'erros', 'divisoria', 'rodape'].map((t, i) => newBlock('b' + (i + 1), t))
+  };
+  say(msg) {
+    this.setState({ toast: msg });
+    clearTimeout(this._t);
+    this._t = setTimeout(() => this.setState({ toast: '' }), 4500);
+  }
+  mapBlock(id, fn) { this.setState({ blocks: this.state.blocks.map((b) => (b.id === id ? fn(b) : b)) }); }
+  setField(id, k, v) { this.mapBlock(id, (b) => ({ ...b, f: { ...b.f, [k]: v } })); }
+  setRow(id, i, k, v) { this.mapBlock(id, (b) => ({ ...b, rows: b.rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)) })); }
+  addRow(id) { this.mapBlock(id, (b) => ({ ...b, rows: [...b.rows, { ...REP[b.type].blank }] })); }
+  delRow(id, i) { this.mapBlock(id, (b) => ({ ...b, rows: b.rows.filter((r, j) => j !== i) })); }
+  move(id, dir) {
+    const a = this.state.blocks.slice();
+    const i = a.findIndex((b) => b.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= a.length) return;
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+    this.setState({ blocks: a });
+  }
+  dup(id) {
+    const a = this.state.blocks.slice();
+    const i = a.findIndex((b) => b.id === id);
+    if (i < 0) return;
+    const nid = 'b' + this.state.next;
+    a.splice(i + 1, 0, { id: nid, type: a[i].type, f: { ...a[i].f }, rows: a[i].rows.map((r) => ({ ...r })) });
+    this.setState({ blocks: a, selectedId: nid, next: this.state.next + 1 });
+  }
+  takeImage(id, file) {
+    if (!file || file.type.indexOf('image/') !== 0) { this.say('Esse arquivo não é uma imagem. Use PNG, JPG ou GIF.'); return; }
+    const r = new FileReader();
+    r.onload = () => {
+      this.setField(id, 'src', String(r.result));
+      this.setState({ selectedId: id });
+      this.say('Imagem enviada para o Drive e compartilhada com toda a empresa (somente leitura).');
+    };
+    r.readAsDataURL(file);
+  }
+  del(id) { this.setState({ blocks: this.state.blocks.filter((b) => b.id !== id), selectedId: '' }); }
+  add(type) {
+    const a = this.state.blocks.slice();
+    const i = a.findIndex((b) => b.id === this.state.selectedId);
+    const nid = 'b' + this.state.next;
+    const nb = newBlock(nid, type);
+    if (i >= 0) a.splice(i + 1, 0, nb); else a.push(nb);
+    this.setState({ blocks: a, selectedId: nid, next: this.state.next + 1 });
+  }
+  mapLista(fn) { this.setState({ listas: this.state.listas.map((l, i) => (i === this.state.lista ? fn(l) : l)) }); }
+  renderVals() {
+    const s = this.state;
+    const edit = !s.preview;
+    const cls = edit ? 'ed' : 'ro', clsw = edit ? 'edw' : 'ro', ro = s.preview;
+    const blocks = s.blocks.map((b) => {
+      const f = b.f, t = b.type, sel = s.selectedId === b.id;
+      const on = {};
+      Object.keys(f).forEach((k) => { on[k] = (e) => this.setField(b.id, k, e.target.value); });
+      const v = {
+        id: b.id, type: t, f, on, cls, clsw, ro, edit, label: TYPES[t],
+        showSel: sel && edit, select: () => this.setState({ selectedId: b.id }),
+        isMedia: t === 'imagem' || t === 'gif', mediaLabel: t === 'gif' ? 'GIF do Drive' : 'Imagem do Drive'
+      };
+      if (t === 'imagem' || t === 'gif' || t === 'mockup') {
+        const has = !!f.src, drag = s.drag === b.id && edit;
+        v.media = {
+          has, none: !has, drag, imgH: t === 'imagem' || t === 'gif' || (t === 'mockup' && f.dispositivo !== 'mobile') ? 'auto' : '300px',
+          border: drag ? '2px solid #0046c0' : has ? '1px solid #dde2e6' : '1px dashed #737a82',
+          bg: drag ? '#f1fafc' : '#f5f7f8',
+          aria: 'Área da imagem: arraste um arquivo ou cole um print',
+          hint: drag ? 'Solte para enviar ao Drive' : 'Arraste uma imagem, cole um print (Ctrl+V) ou clique aqui',
+          focus: (e) => { this.setState({ selectedId: b.id }); if (e.currentTarget && e.currentTarget.focus) e.currentTarget.focus(); },
+          over: (e) => { if (!edit) return; e.preventDefault(); if (s.drag !== b.id) this.setState({ drag: b.id }); },
+          leave: () => { if (s.drag === b.id) this.setState({ drag: '' }); },
+          drop: (e) => { if (!edit) return; e.preventDefault(); this.setState({ drag: '' }); const fl = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; this.takeImage(b.id, fl); },
+          paste: (e) => {
+            if (!edit) return;
+            const it = Array.from((e.clipboardData && e.clipboardData.items) || []).find((x) => x.type.indexOf('image/') === 0);
+            if (it) { e.preventDefault(); this.takeImage(b.id, it.getAsFile()); }
+          }
+        };
+      }
+      Object.keys(TYPES).forEach((k) => { v['is_' + k] = t === k; });
+      if (t === 'mockup') {
+        const d = f.dispositivo === 'mobile';
+        const setDev = (x) => () => this.setField(b.id, 'dispositivo', x);
+        v.mock = { isDesk: !d, isMob: d, setDesk: setDev('desktop'), setMob: setDev('mobile'),
+          deskBg: d ? '#ffffff' : '#0046c0', deskFg: d ? '#1f1f1f' : '#ffffff', mobBg: d ? '#0046c0' : '#ffffff', mobFg: d ? '#ffffff' : '#1f1f1f' };
+      }
+      const rowOn = (i, k) => (e) => this.setRow(b.id, i, k, e.target.value);
+      if (t === 'kpis') {
+        v.kpis = [1, 2, 3].map((n) => {
+          const d = f['d' + n] || '';
+          return {
+            cls, ro, value: f['v' + n], label: f['l' + n], delta: d, cmp: f.cmp,
+            color: d.indexOf('↑') === 0 ? '#1e5c41' : d.indexOf('↓') === 0 ? '#8f2a2a' : '#4a4f55',
+            ov: on['v' + n], ol: on['l' + n], od: on['d' + n], oc: on.cmp
+          };
+        });
+      }
+      if (t === 'grafico_linha') {
+        const vals = b.rows.map((r) => num(r.b)), n = vals.length || 1;
+        const mn = Math.min(...vals), mx = Math.max(...vals), rg = (mx - mn) || 1;
+        const dots = vals.map((x, i) => ({ cx: Math.round(560 * (i + 0.5) / n), cy: Math.round(120 - ((x - mn) / rg) * 90) }));
+        v.line = { points: dots.map((d) => d.cx + ',' + d.cy).join(' '), dots };
+        v.cols = b.rows.map((r, i) => ({ cls, ro, val: r.b, label: r.a, ov: rowOn(i, 'b'), ol: rowOn(i, 'a') }));
+      }
+      if (t === 'grafico_barras') {
+        const mx = Math.max(...b.rows.map((r) => num(r.b)), 1);
+        v.cols = b.rows.map((r, i) => ({ cls, ro, val: r.b, label: r.a, h: Math.round((num(r.b) / mx) * 100) + 4, ov: rowOn(i, 'b'), ol: rowOn(i, 'a') }));
+      }
+      if (t === 'entregas') v.rows = b.rows.map((r, i) => ({ cls, ro, a: r.a, b: r.b, farol: farolOf(r.b), oa: rowOn(i, 'a'), ob: rowOn(i, 'b') }));
+      if (t === 'erros') v.rows = b.rows.map((r, i) => ({ cls, ro, a: r.a, b: r.b, c: r.c, farol: farolOf(r.c), oa: rowOn(i, 'a'), ob: rowOn(i, 'b'), oc: rowOn(i, 'c') }));
+      return v;
+    });
+    const selBlock = s.blocks.find((b) => b.id === s.selectedId);
+    const fields = selBlock ? FIELDS[selBlock.type].map(([k, label]) => ({
+      id: 'fld-' + k, label, value: selBlock.f[k], onChange: (e) => this.setField(selBlock.id, k, e.target.value)
+    })) : [];
+    const rep = selBlock ? REP[selBlock.type] : null;
+    const reps = rep ? selBlock.rows.map((r, i) => ({
+      title: rep.one + ' ' + (i + 1), lock: selBlock.rows.length <= 1, remove: () => this.delRow(selBlock.id, i),
+      cells: rep.cols.map(([k, label, kind]) => ({
+        id: 'rp' + i + k, label, value: r[k], isText: kind === 'text', isStatus: kind === 'status',
+        onChange: (e) => this.setRow(selBlock.id, i, k, e.target.value)
+      }))
+    })) : [];
+    const cur = s.listas[s.lista];
+    const qtdOf = (l) => l.contatos.filter((c) => validEmail(c.email)).length;
+    const tabs = s.listas.map((l, i) => ({ nome: l.nome, qtd: qtdOf(l), pick: () => this.setState({ lista: i }), bg: s.lista === i ? '#f1fafc' : '#ffffff', bd: s.lista === i ? '#0046c0' : '#dde2e6' }));
+    const menu = [
+      { label: 'Novo', run: () => { this.setState({ blocks: [newBlock('b' + s.next, 'cabecalho'), newBlock('b' + (s.next + 1), 'rodape')], next: s.next + 2, selectedId: '', nome: 'Novo boletim' }); this.say('Novo boletim criado a partir do modelo vazio.'); } },
+      { label: 'Abrir', run: () => this.setState({ modal: 'abrir' }) },
+      { label: 'Salvar', run: () => { const d = new Date(); this.setState({ savedAt: d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) }); this.say('Boletim salvo no Drive e a linha do índice foi atualizada na Planilha.'); } },
+      { label: 'Excluir', run: () => this.setState({ modal: 'excluir' }) },
+      { label: 'Copiar HTML', run: () => this.say('HTML do e-mail copiado. Cole no corpo de uma mensagem.') },
+      { label: s.preview ? 'Voltar a editar' : 'Pré-visualizar', toggle: true, run: () => this.setState({ preview: !s.preview, selectedId: '' }) },
+      { label: 'Rascunho no Gmail', primary: true, run: () => this.setState({ modal: 'rascunho' }) },
+      { label: 'Lista de e-mails', run: () => this.setState({ modal: 'lista' }) }
+    ].map((m) => ({
+      ...m,
+      bg: m.primary ? '#0046c0' : m.toggle && s.preview ? '#f1fafc' : '#ffffff',
+      fg: m.primary ? '#ffffff' : m.toggle ? '#0046c0' : '#1f1f1f',
+      bd: m.primary ? '#0046c0' : m.toggle ? '#0046c0' : '#dde2e6'
+    }));
+    const invalidos = cur.contatos.length - qtdOf(cur);
+    const close = () => this.setState({ modal: '' });
+    return {
+      nome: s.nome, savedAt: s.savedAt, toast: s.toast, blocks, fields, menu, tabs, edit, preview: s.preview,
+      palette: PALETTE.map(([k, label]) => (k === 'h' ? { isHead: true, isItem: false, label } : { isHead: false, isItem: true, label, add: () => this.add(k) })),
+      hasSel: !!selBlock, noSel: !selBlock,
+      selLabel: selBlock ? TYPES[selBlock.type] : '', noFields: !!selBlock && FIELDS[selBlock.type].length === 0,
+      selMock: selBlock && selBlock.type === 'mockup' ? blocks.find((x) => x.id === selBlock.id).mock : null,
+      selMedia: !!selBlock && (selBlock.type === 'imagem' || selBlock.type === 'gif' || selBlock.type === 'mockup'),
+      hasRows: !!rep, repTitle: rep ? rep.title : '', addLabel: rep ? rep.add : '', reps, addRow: () => this.addRow(s.selectedId),
+      pickMedia: () => this.say('Arraste um arquivo ou cole um print (Ctrl+V) na área da imagem. No app, este botão abre o seletor de arquivos.'),
+      selUp: () => this.move(s.selectedId, -1), selDown: () => this.move(s.selectedId, 1),
+      selDup: () => this.dup(s.selectedId), selDel: () => this.del(s.selectedId),
+      anyModal: !!s.modal, modalAbrir: s.modal === 'abrir', modalExcluir: s.modal === 'excluir', modalRascunho: s.modal === 'rascunho', modalLista: s.modal === 'lista',
+      closeModal: close,
+      lista_boletins: BOLETINS.map((x) => ({
+        ...x, status: x.locked ? x.lockText : x.status, farol: x.locked ? FAROL.warning : farolOf(x.status),
+        open: () => { this.setState({ nome: x.nome, modal: '' }); this.say('“' + x.nome + '” aberto a partir do Drive.'); }
+      })),
+      confirmDelete: () => { this.setState({ modal: '', blocks: [], selectedId: '', nome: 'Sem boletim aberto' }); this.say('Boletim movido para a lixeira do Drive.'); },
+      assunto: s.assunto, onAssunto: (e) => this.setState({ assunto: e.target.value }),
+      listaNome: cur.nome, listaQtd: qtdOf(cur), onListaNome: (e) => this.mapLista((l) => ({ ...l, nome: e.target.value })),
+      resumo: 'Será criado um rascunho na sua conta do Gmail, com os ' + qtdOf(cur) + ' contatos válidos de “' + cur.nome + '” em cópia oculta. Nada é enviado: você revisa e envia pelo Gmail.',
+      confirmDraft: () => { this.setState({ modal: '' }); this.say('Rascunho criado no seu Gmail. Revise e envie por lá.'); },
+      contagem: cur.contatos.length + ' contatos' + (invalidos ? ', ' + invalidos + ' com e-mail inválido' : ', todos válidos'),
+      contatos: cur.contatos.map((c, i) => ({
+        idN: 'cn' + i, idE: 'ce' + i, nome: c.nome, email: c.email, invalid: !validEmail(c.email),
+        onNome: (e) => this.mapLista((l) => ({ ...l, contatos: l.contatos.map((x, j) => (j === i ? { ...x, nome: e.target.value } : x)) })),
+        onEmail: (e) => this.mapLista((l) => ({ ...l, contatos: l.contatos.map((x, j) => (j === i ? { ...x, email: e.target.value } : x)) })),
+        del: () => this.mapLista((l) => ({ ...l, contatos: l.contatos.filter((x, j) => j !== i) }))
+      })),
+      addContato: () => this.mapLista((l) => ({ ...l, contatos: [...l.contatos, { nome: '', email: '' }] })),
+      addLista: () => this.setState({ listas: [...s.listas, { nome: 'Nova lista', contatos: [{ nome: '', email: '' }] }], lista: s.listas.length }),
+      saveLista: () => this.say('Lista “' + cur.nome + '” salva na Planilha: ' + qtdOf(cur) + ' contatos válidos.'),
+      confirmImport: () => this.say('Planilha importada para a lista “' + cur.nome + '”. Revise os contatos na tabela.')
+    };
+  }
+}
+</script>
+</body>
+</html>

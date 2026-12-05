@@ -1,0 +1,318 @@
+<script>
+/* Catalogo de blocos: esquema declarado uma so vez.
+   O painel de propriedades, os valores padrao e (nas proximas fases) o renderEmail leem daqui. */
+var Blocos = {
+  ordem: ['cabecalho', 'titulo', 'texto', 'destaque', 'botao', 'divisoria', 'imagem', 'mockup',
+    'kpis', 'grafico', 'gantt', 'entregas', 'erros', 'rodape'],
+  grupos: [
+    { r: 'Estrutura', t: ['cabecalho', 'titulo', 'divisoria', 'rodape'] },
+    { r: 'Texto', t: ['texto', 'destaque', 'botao'] },
+    { r: 'Mídia', t: ['imagem', 'mockup'] },
+    { r: 'Dados', t: ['kpis', 'grafico', 'gantt', 'entregas', 'erros'] }
+  ],
+
+  /* Numero digitado em pt-BR ("1.234,5" ou "42.5") -> number; invalido vira 0. */
+  num: function (v) {
+    var s = String(v == null ? '' : v).replace(/[^\d.,-]/g, '');
+    if (s.indexOf(',') >= 0) { s = s.replace(/\./g, '').replace(',', '.'); }
+    var n = parseFloat(s);
+    return isFinite(n) ? n : 0;
+  },
+  /* 'YYYY-MM-DD' (campo de data) -> Date local, ou null. */
+  data: function (s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!m) { return null; }
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return d.getMonth() === Number(m[2]) - 1 ? d : null;
+  },
+  iso: function (d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); },
+  /* Primeiro dia da coluna 1 do Gantt: dia 1 do mes ou segunda-feira da semana. */
+  origemGantt: function (p) {
+    var d = Blocos.data(p.inicio) || new Date();
+    return p.escala === 'semanas' ? new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)) : new Date(d.getFullYear(), d.getMonth(), 1);
+  },
+  /* Coluna (0-based) em que cai a data, a partir da origem. */
+  colunaGantt: function (p, o, d) {
+    if (p.escala === 'semanas') { return Math.floor(Math.round((d - o) / 86400000) / 7); }
+    return (d.getFullYear() - o.getFullYear()) * 12 + d.getMonth() - o.getMonth();
+  },
+  /* Texto padrao de um select que tem "rk": o selo mostra esse texto ate a pessoa editar no canvas. */
+  rotuloDe: function (campo, valor) {
+    var o = (campo.o || []).filter(function (x) { return x[0] === String(valor); })[0];
+    return o ? o[1] : '';
+  },
+  /* Texto visivel de um valor (tira tags do rich text e espacos). */
+  txt: function (v) { return String(v == null ? '' : v).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').trim(); },
+  /* Bloco sem conteudo: nao aparece na pre-visualizacao nem no e-mail. A divisoria e o cabecalho (logo) nunca sao vazios. */
+  vazio: function (b) {
+    var p = b.props, t = Blocos.txt;
+    var itens = Array.isArray(p.itens) ? p.itens : [];
+    var algum = function (ks) { return itens.some(function (it) { return ks.some(function (k) { return t(it[k]) !== ''; }); }); };
+    switch (b.type) {
+      case 'titulo': return t(p.texto) === '';
+      case 'texto': return t(p.texto) === '';
+      case 'destaque': return t(p.texto) === '';
+      case 'botao': return t(p.texto) === '' || t(p.url) === '' || t(p.url) === 'https://';
+      case 'imagem': case 'mockup': return !p.imagem && !p.imagemUrl;
+      case 'kpis': return !algum(['valor', 'rotulo', 'variacao', 'comparativo']);
+      case 'grafico': return !algum(['rotulo', 'valor']);
+      case 'gantt': return !algum(['nome']);
+      case 'entregas': return !algum(['titulo', 'descricao']);
+      case 'erros': return !algum(['titulo', 'impacto']);
+      case 'rodape': return t(p.contato) === '' && t(p.texto) === '' && t(p.descadastro) === '';
+      default: return false;
+    }
+  },
+  /* Campos de texto rico por tipo ('@' = dentro dos itens da lista). Texto simples antigo vira paragrafos. */
+  RICH: { destaque: ['texto'], entregas: ['@descricao'], erros: ['@impacto'] },
+  paraRich: function (v) {
+    v = String(v == null ? '' : v);
+    if (v === '' || /^\s*<(p|ul|ol)[\s>]/.test(v)) { return v; }
+    return v.split(/\r?\n/).map(function (l) { return '<p>' + esc(l) + '</p>'; }).join('');
+  },
+  /* Completa selos que faltem (boletins antigos). */
+  completar: function (tipo, props, orig) {
+    var def = Blocos.tipos[tipo];
+    function ajusta(campos, obj) {
+      (campos || []).forEach(function (c) { if (c.rk && obj[c.rk] === undefined) { obj[c.rk] = Blocos.rotuloDe(c, obj[c.k]); } });
+    }
+    (def.campos || []).forEach(function (c) { if (c.rk && (orig || props)[c.rk] === undefined) { props[c.rk] = Blocos.rotuloDe(c, props[c.k]); } });
+    (Blocos.RICH[tipo] || []).forEach(function (k) {
+      if (k.charAt(0) === '@') { (props[def.lista.k] || []).forEach(function (it) { it[k.slice(1)] = Blocos.paraRich(it[k.slice(1)]); }); }
+      else { props[k] = Blocos.paraRich(props[k]); }
+    });
+    if (def.lista && Array.isArray(props[def.lista.k])) { props[def.lista.k].forEach(function (it) { ajusta(def.lista.campos, it); }); }
+    return props;
+  },
+  ANTIGOS: { gif: { type: 'imagem', props: {} }, grafico_barras: { type: 'grafico', props: { tipo: 'barras-h' } }, grafico_linha: { type: 'grafico', props: { tipo: 'linha' } } },
+  CORES_GRAFICO: [['escuro', 'Azul escuro'], ['medio', 'Azul médio'], ['porto', 'Azul Porto'], ['claro', 'Azul claro']],
+
+  /* Semana ISO atual (segunda a sexta), no formato "Semana 49 · 30/11 a 04/12". */
+  periodoAtual: function () {
+    var d = new Date();
+    var dia = (d.getDay() + 6) % 7;
+    var seg = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dia);
+    var sex = new Date(seg.getFullYear(), seg.getMonth(), seg.getDate() + 4);
+    var qui = new Date(seg.getFullYear(), seg.getMonth(), seg.getDate() + 3);
+    var ini = new Date(qui.getFullYear(), 0, 1);
+    var sem = Math.ceil((((qui - ini) / 86400000) + 1) / 7);
+    function f(x) { return ('0' + x.getDate()).slice(-2) + '/' + ('0' + (x.getMonth() + 1)).slice(-2); }
+    return { semana: sem, texto: 'Semana ' + sem + ' · ' + f(seg) + ' a ' + f(sex) };
+  },
+
+  tipos: {
+    cabecalho: {
+      rotulo: 'Cabeçalho',
+      campos: [
+        { k: 'titulo', r: 'Título', t: 'texto' },
+        { k: 'subtitulo', r: 'Subtítulo', t: 'texto' },
+        { k: 'edicao', r: 'Número da edição', t: 'texto' },
+        { k: 'periodo', r: 'Período', t: 'texto' },
+        { k: 'imagemLado', r: 'Imagem lateral (quadrada)', t: 'select', o: [['nenhuma', 'Sem imagem'], ['direita', 'Na direita'], ['esquerda', 'Na esquerda']] },
+        { k: 'imagemTam', r: 'Tamanho da imagem', t: 'select', o: [['96', 'Pequena (96 px)'], ['128', 'Média (128 px)'], ['160', 'Grande (160 px)']], so: 'imagem' },
+        { k: 'imagemAlt', r: 'Texto alternativo da imagem', t: 'texto', so: 'imagem' }
+      ],
+      extra: 'imagem',
+      padrao: function () {
+        var p = Blocos.periodoAtual();
+        return { titulo: 'Boletim semanal de Produto Digital', subtitulo: 'Nome da área ou do produto', edicao: 'Edição ' + p.semana, periodo: p.texto,
+          imagemLado: 'nenhuma', imagemTam: '128', imagem: '', imagemAlt: '' };
+      }
+    },
+    titulo: {
+      rotulo: 'Título de seção',
+      campos: [
+        { k: 'texto', r: 'Texto', t: 'texto' },
+        { k: 'nivel', r: 'Nível', t: 'select', o: [['h2', 'Título (H2)'], ['h3', 'Subtítulo (H3)']] },
+        { k: 'cor', r: 'Cor', t: 'select', o: [['texto', 'Padrão (preto)'], ['azul', 'Azul Porto']] }
+      ],
+      padrao: function () { return { texto: 'Título da seção', nivel: 'h2', cor: 'texto' }; }
+    },
+    texto: {
+      rotulo: 'Texto', rich: true,
+      campos: [],
+      dica: 'Clique no texto para editar. A barra de formatação aparece acima do bloco: negrito, itálico, link e listas. Ao colar, o texto entra sem formatação.',
+      padrao: function () { return { texto: '<p>Texto do boletim. Clique aqui para editar direto no canvas.</p>' }; }
+    },
+    divisoria: {
+      rotulo: 'Linha divisória',
+      campos: [
+        { k: 'cor', r: 'Cor', t: 'select', o: [['borda', 'Cinza claro (padrão)'], ['cinza', 'Cinza'], ['azul', 'Azul Porto']] },
+        { k: 'espessura', r: 'Espessura', t: 'select', o: [['1', '1 px'], ['2', '2 px'], ['3', '3 px']] },
+        { k: 'espaco', r: 'Espaçamento', t: 'select', o: [['8', 'Pequeno (8 px)'], ['16', 'Médio (16 px)'], ['24', 'Grande (24 px)']] }
+      ],
+      padrao: function () { return { cor: 'borda', espessura: '1', espaco: '8' }; }
+    },
+    kpis: {
+      rotulo: 'KPIs',
+      campos: [],
+      lista: {
+        k: 'itens', titulo: 'Indicadores', item: 'KPI', min: 2, max: 4, adicionar: 'Adicionar KPI',
+        campos: [
+          { k: 'valor', r: 'Valor', t: 'texto' },
+          { k: 'rotulo', r: 'Rótulo', t: 'texto' },
+          { k: 'variacao', r: 'Variação', t: 'texto' },
+          { k: 'tom', r: 'Tendência', t: 'select', o: [['alta', 'Alta (verde ↑)'], ['queda', 'Queda (vermelho ↓)'], ['estavel', 'Estável (cinza →)']] },
+          { k: 'comparativo', r: 'Comparativo', t: 'texto' }
+        ],
+        novo: function () { return { valor: '0,0%', rotulo: 'Nome do indicador', variacao: '0,0 p.p.', tom: 'estavel', comparativo: 'vs. período anterior' }; }
+      },
+      padrao: function () {
+        var l = Blocos.tipos.kpis.lista;
+        return { itens: [l.novo(), l.novo(), l.novo()] };
+      }
+    },
+    imagem: {
+      rotulo: 'Imagem / GIF', extra: 'imagem',
+      campos: [
+        { k: 'legenda', r: 'Legenda (opcional)', t: 'texto' },
+        { k: 'imagemAlt', r: 'Texto alternativo', t: 'texto' },
+        { k: 'link', r: 'Link ao clicar (opcional)', t: 'texto' },
+        { k: 'largura', r: 'Largura', t: 'select', o: [['100', 'Total'], ['75', '75%'], ['50', '50%']] }
+      ],
+      padrao: function () { return { imagem: '', imagemUrl: '', imagemAlt: '', legenda: '', link: '', largura: '100' }; }
+    },
+    mockup: {
+      rotulo: 'Mockup de tela', extra: 'imagem',
+      campos: [
+        { k: 'dispositivo', r: 'Dispositivo', t: 'select', o: [['desktop', 'Computador (navegador)'], ['mobile', 'Celular']] },
+        { k: 'legenda', r: 'Legenda (opcional)', t: 'texto' },
+        { k: 'imagemAlt', r: 'Texto alternativo', t: 'texto' }
+      ],
+      padrao: function () { return { imagem: '', imagemUrl: '', imagemAlt: '', legenda: '', dispositivo: 'desktop' }; }
+    },
+    grafico: {
+      rotulo: 'Gráfico', vivo: true,
+      dica: 'Escolha o tipo e edite os dados aqui ou direto no gráfico: clique duas vezes num rótulo ou valor.',
+      campos: [
+        { k: 'titulo', r: 'Título', t: 'texto' },
+        { k: 'tipo', r: 'Tipo de gráfico', t: 'select', o: [['barras-h', 'Barras horizontais'], ['barras-v', 'Barras verticais'], ['linha', 'Linha']] },
+        { k: 'unidade', r: 'Unidade (opcional, ex.: %)', t: 'texto' },
+        { k: 'cor', r: 'Cor', t: 'select', o: null }
+      ],
+      lista: {
+        k: 'itens', titulo: 'Dados', item: 'Item', min: 2, max: 12, adicionar: 'Adicionar item',
+        campos: [{ k: 'rotulo', r: 'Rótulo', t: 'texto' }, { k: 'valor', r: 'Valor', t: 'texto' }],
+        novo: function () { return { rotulo: 'Item', valor: '0' }; }
+      },
+      padrao: function () {
+        return { titulo: 'Título do gráfico', tipo: 'barras-h', unidade: '', cor: 'escuro',
+          itens: [['Item A', '42'], ['Item B', '35'], ['Item C', '28'], ['Item D', '15']].map(function (x) { return { rotulo: x[0], valor: x[1] }; }) };
+      }
+    },
+    gantt: {
+      rotulo: 'Roadmap (Gantt)', vivo: true,
+      dica: 'Defina o período e as datas aqui. Os nomes e os textos das barras também se editam direto no canvas.',
+      campos: [
+        { k: 'titulo', r: 'Título', t: 'texto' },
+        { k: 'escala', r: 'Escala', t: 'select', o: [['meses', 'Meses'], ['semanas', 'Semanas']] },
+        { k: 'inicio', r: 'Início do período', t: 'data' },
+        { k: 'periodos', r: 'Quantidade de colunas', t: 'select', o: [['4', '4'], ['6', '6'], ['8', '8'], ['10', '10'], ['12', '12']] }
+      ],
+      lista: {
+        k: 'itens', titulo: 'Itens do roadmap', item: 'Item', min: 1, max: 12, adicionar: 'Adicionar item',
+        campos: [
+          { k: 'nome', r: 'Nome', t: 'texto' },
+          { k: 'rotulo', r: 'Texto dentro da barra (opcional)', t: 'texto' },
+          { k: 'inicio', r: 'Início', t: 'data' },
+          { k: 'fim', r: 'Fim', t: 'data' },
+          { k: 'status', r: 'Status', t: 'select', o: [['concluido', 'Concluído'], ['andamento', 'Em andamento'], ['planejado', 'Planejado'], ['atrasado', 'Atrasado']] }
+        ],
+        novo: function () {
+          var o = Blocos.origemGantt({ inicio: Blocos.iso(new Date()), escala: 'meses' });
+          return { nome: 'Nova entrega', rotulo: '', inicio: Blocos.iso(o), fim: Blocos.iso(new Date(o.getFullYear(), o.getMonth() + 1, 0)), status: 'planejado' };
+        }
+      },
+      padrao: function () {
+        var o = Blocos.origemGantt({ inicio: Blocos.iso(new Date()), escala: 'meses' }), y = o.getFullYear(), m = o.getMonth();
+        var it = function (nome, rot, m1, m2, st) { return { nome: nome, rotulo: rot, inicio: Blocos.iso(new Date(y, m + m1, 1)), fim: Blocos.iso(new Date(y, m + m2 + 1, 0)), status: st }; };
+        return { titulo: 'Roadmap do semestre', escala: 'meses', inicio: Blocos.iso(o), periodos: '6',
+          itens: [it('Descoberta', 'Pesquisa', 0, 0, 'concluido'), it('Desenvolvimento', 'Fase 1', 1, 3, 'andamento'), it('Piloto', '', 3, 4, 'planejado'), it('Lançamento', 'Go-live', 5, 5, 'planejado')] };
+      }
+    },
+    entregas: {
+      rotulo: 'Entregas da semana', rich: true,
+      dica: 'Escreva a descrição direto no canvas (a barra de formatação aparece acima do bloco). O status vem da lista, mas o texto do selo pode ser trocado no canvas.',
+      campos: [{ k: 'titulo', r: 'Título', t: 'texto' }],
+      lista: {
+        k: 'itens', titulo: 'Entregas', item: 'Entrega', min: 1, max: 12, adicionar: 'Adicionar entrega',
+        campos: [
+          { k: 'titulo', r: 'Título', t: 'texto' },
+          { k: 'status', r: 'Status', t: 'select', rk: 'statusRot', o: [['entregue', 'Entregue'], ['andamento', 'Em andamento'], ['planejado', 'Planejado']] }
+        ],
+        novo: function () { return { titulo: 'Nome da entrega', descricao: '<p>Descrição curta do que mudou.</p>', status: 'entregue', statusRot: 'Entregue' }; }
+      },
+      padrao: function () { return { titulo: 'Entregas da semana', itens: [Blocos.tipos.entregas.lista.novo(), Blocos.tipos.entregas.lista.novo()] }; }
+    },
+    erros: {
+      rotulo: 'Erros em andamento', rich: true,
+      dica: 'Escreva o impacto direto no canvas (a barra de formatação aparece acima do bloco). A situação vem da lista, mas o texto do selo pode ser trocado no canvas.',
+      campos: [{ k: 'titulo', r: 'Título', t: 'texto' }],
+      lista: {
+        k: 'itens', titulo: 'Erros', item: 'Erro', min: 1, max: 8, adicionar: 'Adicionar erro',
+        campos: [
+          { k: 'titulo', r: 'Título', t: 'texto' },
+          { k: 'responsavel', r: 'Responsável', t: 'texto' },
+          { k: 'previsao', r: 'Previsão', t: 'texto' },
+          { k: 'severidade', r: 'Situação', t: 'select', rk: 'severidadeRot', o: [['critico', 'Crítico'], ['atencao', 'Atenção'], ['monitorando', 'Monitorando']] }
+        ],
+        novo: function () { return { titulo: 'Nome do erro', impacto: '<p>Quem ou o que é afetado.</p>', responsavel: 'Equipe', previsao: 'dd/mm', severidade: 'atencao', severidadeRot: 'Atenção' }; }
+      },
+      padrao: function () { return { titulo: 'Erros em andamento', itens: [Blocos.tipos.erros.lista.novo()] }; }
+    },
+    destaque: {
+      rotulo: 'Destaque / aviso', rich: true,
+      dica: 'Escreva o texto direto no canvas (a barra de formatação aparece acima do bloco). O tipo vem da lista, mas o texto do selo pode ser trocado no canvas.',
+      campos: [
+        { k: 'tipo', r: 'Tipo', t: 'select', rk: 'rotulo', o: [['info', 'Informação'], ['atencao', 'Atenção'], ['critico', 'Crítico']] }
+      ],
+      padrao: function () { return { tipo: 'info', rotulo: 'Informação', texto: '<p>Escreva aqui o aviso ou destaque da semana.</p>' }; }
+    },
+    botao: {
+      rotulo: 'Botão / link',
+      campos: [
+        { k: 'texto', r: 'Texto do botão', t: 'texto' },
+        { k: 'url', r: 'Endereço (URL)', t: 'texto' },
+        { k: 'alinhar', r: 'Alinhamento', t: 'select', o: [['esquerda', 'Esquerda'], ['centro', 'Centro'], ['direita', 'Direita']] }
+      ],
+      padrao: function () { return { texto: 'Saiba mais', url: 'https://', alinhar: 'esquerda' }; }
+    },
+    rodape: {
+      rotulo: 'Rodapé',
+      campos: [
+        { k: 'contato', r: 'Contato da equipe', t: 'texto' },
+        { k: 'texto', r: 'Texto legal', t: 'longo' },
+        { k: 'descadastro', r: 'Link de descadastro (opcional)', t: 'texto' }
+      ],
+      padrao: function () {
+        return { contato: 'Equipe de Produto Digital', texto: Estado.config.rodape_texto || '', descadastro: '' };
+      }
+    }
+  },
+
+  /* Icone linear 16x16 do tipo de bloco. */
+  svg: function (tipo, tam) {
+    var d = { cabecalho: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 7h12M5 10h4"/>', titulo: '<path d="M4 3v10M12 3v10M4 8h8"/>', texto: '<path d="M2.5 4h11M2.5 7h11M2.5 10h11M2.5 13h6.5"/>', divisoria: '<path d="M2 8h2.5M6.75 8h2.5M11.5 8H14"/>', kpis: '<rect x="2" y="3" width="3.6" height="10" rx="1"/><rect x="6.2" y="3" width="3.6" height="10" rx="1"/><rect x="10.4" y="3" width="3.6" height="10" rx="1"/>', rodape: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 9h12M5 11.5h6"/>', imagem: '<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><circle cx="6" cy="6.5" r="1.2"/><path d="M2.5 12l3.5-3.5 2.5 2.5 2-2 3 3"/>', mockup: '<rect x="2" y="2.5" width="12" height="8" rx="1.5"/><path d="M6 13.5h4M8 10.5v3"/>', grafico: '<path d="M2.5 3v10h11"/><path d="M5 6h6M5 8.5h4M5 11h7"/>', gantt: '<path d="M2.5 3v10M5 5h4M7.5 8h5M5 11h3.5"/>', entregas: '<path d="M3 4.5l1.2 1.2L6.5 3.5M3 9.5l1.2 1.2L6.5 8.5M8.5 5h5M8.5 10h5"/>', erros: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.2v.1"/>', destaque: '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2 3v10M5.5 6.5h6M5.5 9.5h4"/>', botao: '<rect x="2" y="4.5" width="12" height="7" rx="3.5"/><path d="M5.5 8h5"/>' }[tipo] || '';
+    return '<svg width="' + (tam || 16) + '" height="' + (tam || 16) + '" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  },
+
+  criar: function (tipo) {
+    return { id: novoId(), type: tipo, props: Blocos.tipos[tipo].padrao() };
+  },
+  /* Boletim inicial: um de cada bloco basico. */
+  /* Modelo semanal pre-pronto: estrutura do boletim da equipe. */
+  modeloSemanal: function () {
+    var tipos = ['cabecalho', 'titulo', 'texto', 'kpis', 'entregas', 'erros', 'gantt', 'divisoria', 'rodape'];
+    var blocos = tipos.map(function (t) { return Blocos.criar(t); });
+    blocos[1].props.texto = 'Destaque da semana';
+    return { versao: 1, nome: 'Boletim semanal', blocos: blocos };
+  },
+  modelo: function () {
+    var tipos = ['cabecalho', 'titulo', 'texto', 'kpis', 'divisoria', 'rodape'];
+    var blocos = tipos.map(function (t) { return Blocos.criar(t); });
+    blocos[1].props.texto = 'Destaque da semana';
+    return { versao: 1, nome: 'Novo boletim', blocos: blocos };
+  }
+};
+Blocos.tipos.grafico.campos[3].o = Blocos.CORES_GRAFICO;
+</script>

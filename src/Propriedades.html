@@ -1,0 +1,123 @@
+<script>
+/* Painel da direita: gerado a partir do esquema de cada bloco em Blocos.html. */
+var Painel = {
+  focar: function (id) { var el = document.getElementById(id); if (el) { el.focus(); } },
+
+  campoHtml: function (b, c, idBase, atrs, valor) {
+    var id = 'p-' + idBase, h = '<div class="fld"><label for="' + id + '">' + esc(c.r) + '</label>';
+    if (c.t === 'select') {
+      h += '<select class="campo" id="' + id + '" ' + atrs + '>';
+      c.o.forEach(function (o) { h += '<option value="' + esc(o[0]) + '"' + (String(valor) === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; });
+      h += '</select>';
+    } else if (c.t === 'longo') {
+      h += '<textarea class="campo" id="' + id + '" rows="4" ' + atrs + '>\n' + esc(valor) + '</textarea>';
+    } else {
+      h += '<input class="campo" type="' + (c.t === 'data' ? 'date' : 'text') + '" id="' + id + '" ' + atrs + ' value="' + esc(valor) + '">';
+    }
+    return h + '</div>';
+  },
+
+  render: function () {
+    var el = $('#painel'), b = Estado.bloco(Estado.selId);
+    if (!b) {
+      el.innerHTML = '<h2>Propriedades</h2><p class="dica">Selecione um bloco no canvas para editar. Todo texto do boletim também pode ser editado direto no canvas.</p>';
+      return;
+    }
+    var def = Blocos.tipos[b.type];
+    var h = '<h2>Propriedades</h2><div class="rot-sel">' + Blocos.svg(b.type) + '<span>' + esc(def.rotulo) + '</span></div>';
+    if (def.dica) { h += '<p class="dica">' + esc(def.dica) + '</p>'; }
+    else if (!def.campos.length && !def.lista) { h += '<p class="dica">Este bloco não tem campos de texto.</p>'; }
+    var comImagem = b.type !== 'cabecalho' || b.props.imagemLado === 'direita' || b.props.imagemLado === 'esquerda';
+    def.campos.forEach(function (c) {
+      if (c.so === 'imagem' && !comImagem) { return; }
+      h += Painel.campoHtml(b, c, b.id + '-' + c.k, 'data-bid="' + b.id + '" data-k="' + c.k + '"', b.props[c.k]);
+    });
+    if (def.extra === 'imagem' && comImagem) {
+      h += '<div class="grade2">' +
+        '<button type="button" class="bt bt-azul" data-acao="img-escolher" data-bid="' + b.id + '">' + Icones.svg(Icones.imagem) + '<span>' + (b.props.imagem || b.props.imagemUrl ? 'Trocar arquivo' : 'Escolher arquivo') + '</span></button>' +
+        '<button type="button" class="bt" data-acao="img-drive" data-bid="' + b.id + '">' + Icones.svg(Icones.pasta) + '<span>Já enviadas (Drive)</span></button>' +
+        '<button type="button" class="bt bt-perigo" data-acao="img-remover" data-bid="' + b.id + '"' + (b.props.imagem || b.props.imagemUrl ? '' : ' disabled') + '>' + Icones.svg(Icones.lixo) + '<span>Remover</span></button></div>' +
+        (b.type === 'cabecalho' ? '' : Painel.campoHtml(b, { r: 'Ou use o link da imagem (https://…)', t: 'texto' }, b.id + '-imagemUrl', 'data-bid="' + b.id + '" data-k="imagemUrl" placeholder="https://exemplo.com/imagem.gif"', b.props.imagemUrl || '')) +
+        '<p class="dica">' + (b.type === 'cabecalho' ? 'A imagem é recortada em quadrado a partir do centro. ' : 'GIFs de até 4 MB mantêm a animação; as demais imagens são reduzidas para no máximo 1280 px de largura. ') + 'Também dá para arrastar um arquivo ou colar um print (Ctrl+V) sobre a imagem no canvas.</p>';
+    }
+    if (def.lista) {
+      var L = def.lista, itens = b.props[L.k];
+      h += '<div class="lista-sec"><h3>' + esc(L.titulo) + ' (' + itens.length + ' de ' + L.max + ')</h3>';
+      itens.forEach(function (it, i) {
+        h += '<div class="item"><div class="item-topo"><span>' + esc(L.item) + ' ' + (i + 1) + '</span>' +
+          '<button type="button" class="bt bt-icone bt-perigo" data-acao="rem-item" data-bid="' + b.id + '" data-l="' + L.k + '" data-i="' + i + '" aria-label="Remover ' + esc(L.item) + ' ' + (i + 1) + '" title="Remover"' +
+          (itens.length <= L.min ? ' disabled' : '') + '>' + Icones.svg(Icones.lixo) + '</button></div>';
+        L.campos.forEach(function (c) {
+          h += Painel.campoHtml(b, c, b.id + '-' + L.k + '-' + i + '-' + c.k,
+            'data-bid="' + b.id + '" data-k="' + c.k + '" data-l="' + L.k + '" data-i="' + i + '"', it[c.k]);
+        });
+        h += '</div>';
+      });
+      h += '<button type="button" class="bt bt-tracejado" data-acao="add-item" data-bid="' + b.id + '" data-l="' + L.k + '"' +
+        (itens.length >= L.max ? ' disabled' : '') + '>' + Icones.svg(Icones.mais) + '<span>' + esc(L.adicionar) + '</span></button></div>';
+    }
+    var i = Estado.indice(b.id), n = Estado.boletim.blocos.length;
+    var ab = function (acao, rot, ic, cls, off) {
+      return '<button type="button" class="bt ' + cls + '" data-acao="' + acao + '" data-bid="' + b.id + '"' + (off ? ' disabled' : '') + '>' + Icones.svg(ic) + '<span>' + rot + '</span></button>';
+    };
+    h += '<div class="acoes-painel" role="group" aria-label="Ações do bloco">' +
+      ab('subir', 'Subir', Icones.cima, '', i === 0) + ab('descer', 'Descer', Icones.baixo, '', i === n - 1) +
+      ab('duplicar', 'Duplicar', Icones.copiar, '') + ab('remover', 'Excluir', Icones.lixo, 'bt-perigo') + '</div>';
+    el.innerHTML = h;
+  },
+
+  iniciar: function () {
+    var p = $('#painel');
+    p.addEventListener('input', function (e) {
+      var t = e.target;
+      if (t.dataset.k === undefined || t.tagName === 'SELECT' || t.dataset.k === 'imagemUrl') { return; }
+      Estado.definir(t.dataset.bid, t.dataset.l, t.dataset.i, t.dataset.k, t.value);
+      Estado.espelhar(t);
+      Estado.sujo = true;
+      var bl = Estado.bloco(t.dataset.bid);
+      if (bl && Blocos.tipos[bl.type].vivo) { Canvas.render(); }
+      if (t.dataset.k === 'imagemAlt') {
+        $$('#folha .bloco[data-bid="' + t.dataset.bid + '"] .zona-img img').forEach(function (im) { im.alt = t.value; });
+      }
+    });
+    p.addEventListener('focusin', function (e) {
+      if (e.target.dataset.k !== undefined) { Estado.antes = Estado.foto(); }
+    });
+    p.addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.dataset.k === undefined) { return; }
+      if (t.dataset.k === 'imagemUrl') {
+        var bu = Estado.bloco(t.dataset.bid), u = Midia.urlOk(t.value);
+        if (!bu) { return; }
+        if (t.value.trim() && !u) { Menu.avisar('Link inválido. Use um endereço https:// completo, de preferência terminado em .jpg, .png ou .gif.', true); t.value = bu.props.imagemUrl || ''; return; }
+        Estado.mutar(function () { bu.props.imagemUrl = u; if (u) { bu.props.imagem = ''; } });
+        return;
+      }
+      if (t.tagName === 'SELECT') {
+        Estado.definir(t.dataset.bid, t.dataset.l, t.dataset.i, t.dataset.k, t.value);
+        /* Select com selo ligado (rk): o selo passa a mostrar o texto da opcao; depois pode ser editado no canvas. */
+        var bl = Estado.bloco(t.dataset.bid), df = bl && Blocos.tipos[bl.type];
+        var fd = df && (t.dataset.l ? df.lista.campos : df.campos).filter(function (c) { return c.k === t.dataset.k; })[0];
+        if (fd && fd.rk) { Estado.definir(t.dataset.bid, t.dataset.l, t.dataset.i, fd.rk, Blocos.rotuloDe(fd, t.value)); }
+        Canvas.render();
+        if (t.dataset.k === 'imagemLado') { Estado.fecharEdicao(); Painel.render(); Painel.focar(t.id); return; }
+      }
+      Estado.fecharEdicao();
+    });
+    p.addEventListener('click', function (e) {
+      var bt = e.target.closest('[data-acao]');
+      if (!bt || bt.disabled) { return; }
+      var a = bt.dataset.acao, id = bt.dataset.bid;
+      if (a === 'subir') { Acoes.subir(id); }
+      else if (a === 'descer') { Acoes.descer(id); }
+      else if (a === 'duplicar') { Acoes.duplicar(id); }
+      else if (a === 'remover') { Acoes.remover(id); }
+      else if (a === 'add-item') { Acoes.addItem(id, bt.dataset.l); }
+      else if (a === 'rem-item') { Acoes.remItem(id, bt.dataset.l, bt.dataset.i); }
+      else if (a === 'img-escolher') { Midia.escolher(id); }
+      else if (a === 'img-drive') { Midia.drive(id); }
+      else if (a === 'img-remover') { var bl = Estado.bloco(id); if (bl) { Estado.mutar(function () { bl.props.imagem = ''; bl.props.imagemUrl = ''; }); } }
+    });
+  }
+};
+</script>

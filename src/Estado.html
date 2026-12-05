@@ -1,0 +1,185 @@
+<script>
+/* Utilitarios */
+function esc(t) {
+  return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function $(s, r) { return (r || document).querySelector(s); }
+function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
+function novoId() { return 'b' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36); }
+
+/* Estado do boletim: lista de blocos + historico (50 estados) */
+var Estado = {
+  boletim: { versao: 1, nome: 'Novo boletim', blocos: [] },
+  selId: null,
+  previa: false,
+  desfazer: [],
+  refazer: [],
+  _sujo: false,
+  get sujo() { return this._sujo; },
+  set sujo(v) { this._sujo = v; if (typeof Nuvem !== 'undefined') { Nuvem.pintar(); } },
+  id: null,
+  antes: null,
+  usuario: '',
+  config: {},
+  logo: '',
+  midia: {},
+  LIMITE: 50,
+
+  foto: function () { return JSON.stringify(this.boletim.blocos); },
+  bloco: function (id) {
+    return this.boletim.blocos.filter(function (b) { return b.id === id; })[0] || null;
+  },
+  indice: function (id) {
+    for (var i = 0; i < this.boletim.blocos.length; i++) { if (this.boletim.blocos[i].id === id) { return i; } }
+    return -1;
+  },
+  novo: function (tipo) {
+    this.boletim = tipo === 'semanal' ? Blocos.modeloSemanal() : Blocos.modelo();
+    this.id = null;
+    this.selId = null; this.desfazer = []; this.refazer = []; this.sujo = false; this.antes = null;
+  },
+  /* Carrega um boletim vindo do Drive; completa campos que faltem (migracao por versao entra aqui). */
+  carregar: function (b, id) {
+    var blocos = (b && Array.isArray(b.blocos) ? b.blocos : []).filter(function (x) { return x && (Blocos.tipos[x.type] || Blocos.ANTIGOS[x.type]); }).map(function (x) {
+      var antigo = Blocos.ANTIGOS[x.type], tipo = antigo ? antigo.type : x.type;
+      var props = Object.assign(Blocos.tipos[tipo].padrao(), antigo ? antigo.props : {}, x.props || {});
+      return { id: x.id || novoId(), type: tipo, props: Blocos.completar(tipo, props, x.props || {}) };
+    });
+    this.boletim = { versao: (b && b.versao) || 1, nome: (b && b.nome) || 'Sem título', blocos: blocos };
+    this.id = id;
+    this.selId = null; this.desfazer = []; this.refazer = []; this.sujo = false; this.antes = null;
+  },
+
+  /* Empilha o estado anterior se algo mudou. */
+  registrar: function (antes) {
+    if (antes === null || antes === this.foto()) { return false; }
+    this.desfazer.push(antes);
+    if (this.desfazer.length > this.LIMITE) { this.desfazer.shift(); }
+    this.refazer = [];
+    this.sujo = true;
+    Menu.atualizar();
+    return true;
+  },
+  /* Edicao de texto em andamento (foco num campo): fecha e registra. */
+  fecharEdicao: function () {
+    var a = this.antes;
+    this.antes = null;
+    if (a !== null) { this.registrar(a); }
+  },
+  /* Qualquer alteracao estrutural: registra e redesenha. */
+  mutar: function (fn) {
+    this.fecharEdicao();
+    var antes = this.foto();
+    fn();
+    this.registrar(antes);
+    Canvas.render(); Painel.render(); Menu.atualizar();
+  },
+  definir: function (bid, l, i, k, v) {
+    var b = this.bloco(bid);
+    if (!b) { return; }
+    if (l) { b.props[l][Number(i)][k] = v; } else { b.props[k] = v; }
+  },
+  /* Copia o valor digitado para os outros campos que mostram a mesma coisa (canvas e painel). */
+  espelhar: function (el) {
+    var q = '[data-bid="' + el.dataset.bid + '"][data-k="' + el.dataset.k + '"]';
+    q += el.dataset.l ? '[data-l="' + el.dataset.l + '"][data-i="' + el.dataset.i + '"]' : ':not([data-l])';
+    $$(q).forEach(function (o) {
+      if (o !== el && o.value !== el.value) { o.value = el.value; Canvas.ajustar(o); }
+    });
+  },
+  voltar: function () {
+    this.fecharEdicao();
+    if (!this.desfazer.length) { return; }
+    this.refazer.push(this.foto());
+    this.boletim.blocos = JSON.parse(this.desfazer.pop());
+    this.depoisDeTroca();
+  },
+  avancar: function () {
+    this.fecharEdicao();
+    if (!this.refazer.length) { return; }
+    this.desfazer.push(this.foto());
+    this.boletim.blocos = JSON.parse(this.refazer.pop());
+    this.depoisDeTroca();
+  },
+  depoisDeTroca: function () {
+    if (this.selId && !this.bloco(this.selId)) { this.selId = null; }
+    this.sujo = true;
+    Canvas.render(); Painel.render(); Menu.atualizar();
+  }
+};
+
+/* Acoes sobre blocos */
+var Acoes = {
+  selecionar: function (id) {
+    if (Estado.selId === id) { return; }
+    Estado.selId = id;
+    Canvas.marcarSelecao();
+    Painel.render();
+  },
+  deselecionar: function () {
+    if (Estado.selId === null) { return; }
+    Estado.selId = null;
+    Canvas.marcarSelecao();
+    Painel.render();
+  },
+  adicionar: function (tipo, pos) {
+    var b = Blocos.criar(tipo);
+    Estado.mutar(function () {
+      var l = Estado.boletim.blocos, onde = l.length;
+      if (typeof pos === 'number') { onde = Math.max(0, Math.min(l.length, pos)); }       /* posicao escolhida (+ ou arraste) */
+      else if (tipo === 'cabecalho') { onde = 0; }
+      else if (Estado.selId && Estado.indice(Estado.selId) >= 0) { onde = Estado.indice(Estado.selId) + 1; }
+      l.splice(onde, 0, b);
+      Estado.selId = b.id;
+    });
+    Canvas.rolarPara(b.id);
+  },
+  moverPara: function (id, para) {
+    var de = Estado.indice(id);
+    if (de < 0 || para < 0 || para >= Estado.boletim.blocos.length || para === de) { return; }
+    Estado.mutar(function () {
+      var l = Estado.boletim.blocos;
+      l.splice(para, 0, l.splice(de, 1)[0]);
+      Estado.selId = id;
+    });
+  },
+  subir: function (id) { this.moverPara(id, Estado.indice(id) - 1); },
+  descer: function (id) { this.moverPara(id, Estado.indice(id) + 1); },
+  duplicar: function (id) {
+    var i = Estado.indice(id);
+    if (i < 0) { return; }
+    var copia = JSON.parse(JSON.stringify(Estado.boletim.blocos[i]));
+    copia.id = novoId();
+    Estado.mutar(function () { Estado.boletim.blocos.splice(i + 1, 0, copia); Estado.selId = copia.id; });
+    Canvas.rolarPara(copia.id);
+  },
+  remover: function (id) {
+    var i = Estado.indice(id);
+    if (i < 0) { return; }
+    Estado.mutar(function () {
+      Estado.boletim.blocos.splice(i, 1);
+      var l = Estado.boletim.blocos;
+      Estado.selId = l.length ? l[Math.min(i, l.length - 1)].id : null;
+    });
+    Menu.avisar('Bloco removido. Use Desfazer (Ctrl+Z) para recuperar.');
+  },
+  addItem: function (bid, lista) {
+    var b = Estado.bloco(bid);
+    if (!b) { return; }
+    var def = Blocos.tipos[b.type].lista;
+    if (b.props[lista].length >= def.max) { Menu.avisar('Máximo de ' + def.max + ' itens neste bloco.'); return; }
+    var novoIdx = b.props[lista].length;
+    Estado.mutar(function () { b.props[lista].push(def.novo()); });
+    Painel.focar('p-' + bid + '-' + lista + '-' + novoIdx + '-' + def.campos[0].k);
+  },
+  remItem: function (bid, lista, i) {
+    var b = Estado.bloco(bid);
+    if (!b) { return; }
+    var def = Blocos.tipos[b.type].lista;
+    if (b.props[lista].length <= def.min) { Menu.avisar('Mínimo de ' + def.min + ' itens neste bloco.'); return; }
+    Estado.mutar(function () { b.props[lista].splice(Number(i), 1); });
+  }
+};
+</script>

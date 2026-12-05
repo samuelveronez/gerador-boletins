@@ -1,0 +1,516 @@
+<script>
+var Canvas = {
+  suportaFS: !!(window.CSS && CSS.supports && CSS.supports('field-sizing', 'content')),
+  arr: null,
+
+  /* Altura do textarea: so precisa de JS em navegador sem field-sizing. */
+  ajustar: function (ta) {
+    if (Canvas.suportaFS || !ta || ta.tagName !== 'TEXTAREA') { return; }
+    ta.style.height = 'auto';
+    ta.style.height = (ta.scrollHeight + 2) + 'px';
+  },
+
+  /* Campo de texto editavel no canvas. */
+  ta: function (b, k, cls, aria) {
+    return Canvas.campo(b, null, null, k, cls, aria);
+  },
+  campo: function (b, l, i, k, cls, aria) {
+    var v = l ? b.props[l][i][k] : b.props[k];
+    return '<textarea rows="1" class="ed ' + cls + '" data-bid="' + b.id + '" data-k="' + k + '"' +
+      (l ? ' data-l="' + l + '" data-i="' + i + '"' : '') +
+      ' aria-label="' + esc(aria) + '"' + (Estado.previa ? ' readonly tabindex="-1"' : '') + '>\n' + esc(v) + '</textarea>';
+  },
+
+  corpo: {
+    cabecalho: function (b) {
+      var p = b.props, lado = (p.imagemLado === 'direita' || p.imagemLado === 'esquerda') ? p.imagemLado : 'nenhuma';
+      var tam = { '96': 96, '128': 128, '160': 160 }[p.imagemTam] || 128, img = '';
+      if (lado !== 'nenhuma') {
+        var src = p.imagem ? Estado.midia[p.imagem] : '';
+        if (p.imagem && !src) { Midia.carregar(p.imagem); }
+        var edit = !Estado.previa;
+        if (src) {
+          img = '<div class="cab-img zona-img"' + (edit ? ' tabindex="0" role="button" data-acao="img-escolher" data-bid="' + b.id + '" aria-label="Trocar imagem (clique, arraste um arquivo ou cole um print)"' : '') + '>' +
+            '<img src="' + esc(src) + '" alt="' + esc(p.imagemAlt) + '"></div>';
+        } else if (p.imagem) {
+          img = '<div class="cab-img zona-img cab-vazio" role="status">' + (Midia.falhou[p.imagem] ? 'Imagem indisponível' : 'Carregando imagem…') + '</div>';
+        } else if (edit) {
+          img = '<button type="button" class="cab-img zona-img cab-vazio" data-acao="img-escolher" data-bid="' + b.id + '">' + Icones.svg(Icones.imagem, 22) +
+            '<span>Adicionar imagem</span><small>clique, arraste ou cole</small></button>';
+        }
+      }
+      return '<div class="cab cab-' + lado + (tam <= 96 ? ' cab-pq' : '') + '" style="--img:' + tam + 'px"><div class="cab-txt">' +
+        '<img class="cab-logo" src="' + esc(Estado.logo) + '" alt="Porto" width="138" height="32">' +
+        '<div class="cab-meta">' + Canvas.ta(b, 'edicao', 'tx-label', 'Número da edição') +
+        '<span aria-hidden="true">·</span>' + Canvas.ta(b, 'periodo', 'tx-label', 'Período') + '</div>' +
+        Canvas.ta(b, 'titulo', 'tx-h1', 'Título do boletim') +
+        Canvas.ta(b, 'subtitulo', 'tx-sm cor-sec', 'Subtítulo') + '</div>' + img + '</div>';
+    },
+    titulo: function (b) {
+      var h3 = b.props.nivel === 'h3';
+      return Canvas.ta(b, 'texto', (h3 ? 'tx-h3' : 'tx-h2') + (b.props.cor === 'azul' ? ' cor-azul' : ''), 'Título da seção');
+    },
+    texto: function (b) { return Canvas.rich(b, null, null, 'texto', 'tx-body', 'Texto'); },
+    divisoria: function (b) {
+      var cores = { borda: 'var(--border-default)', cinza: 'var(--border-control)', azul: 'var(--porto-blue)' };
+      var esp = { '1': 1, '2': 2, '3': 3 }, gap = { '8': 8, '16': 16, '24': 24 };
+      return '<hr class="div" style="border-top-width:' + (esp[b.props.espessura] || 1) + 'px;border-top-color:' +
+        (cores[b.props.cor] || cores.borda) + ';margin:' + (gap[b.props.espaco] || 8) + 'px 0">';
+    },
+    kpis: function (b) {
+      var itens = b.props.itens, n = itens.length;
+      var setas = { alta: ['↑', 'Alta'], queda: ['↓', 'Queda'], estavel: ['→', 'Estável'] };
+      var h = '<div class="kpis" style="--n:' + n + '">';
+      itens.forEach(function (it, i) {
+        var tom = setas[it.tom] ? it.tom : 'estavel';
+        var q = function (k, cls, aria) { return Canvas.campo(b, 'itens', i, k, cls, aria + ' ' + (i + 1)); };
+        h += '<div class="kpi k' + n + '">' + q('valor', 'tx-kpi', 'Valor do KPI') + q('rotulo', 'tx-sm', 'Rótulo do KPI') +
+          '<div class="delta tom-' + tom + '"><span class="seta" role="img" aria-label="' + setas[tom][1] + '">' + setas[tom][0] + '</span>' +
+          q('variacao', 'tx-sm-b', 'Variação do KPI') + '</div>' + q('comparativo', 'tx-label', 'Comparativo do KPI') + '</div>';
+      });
+      return h + '</div>';
+    },
+    imagem: function (b) {
+      var larg = { '100': 100, '75': 75, '50': 50 }[b.props.largura] || 100;
+      return '<figure class="fig" style="--larg:' + larg + '%">' + Canvas.zonaImg(b, 'zona-livre', 'Adicionar imagem ou GIF') +
+        Canvas.ta(b, 'legenda', 'tx-label fig-leg', 'Legenda da imagem') + '</figure>';
+    },
+    mockup: function (b) {
+      var z = Canvas.zonaImg(b, 'zona-tela', 'Adicionar print da tela');
+      var m = b.props.dispositivo === 'mobile' ?
+        '<div class="mk mk-mobile"><div class="mk-tela">' + z + '</div></div>' :
+        '<div class="mk mk-desktop"><div class="mk-barra" aria-hidden="true"><i></i><i></i><i></i></div>' + z + '</div>';
+      return '<figure class="fig fig-mk">' + m + Canvas.ta(b, 'legenda', 'tx-label fig-leg', 'Legenda do mockup') + '</figure>';
+    },
+    grafico: function (b) {
+      var p = b.props, itens = p.itens, un = p.unidade || '', cor = Canvas.corGrafico(p.cor);
+      var nums = itens.map(function (it) { return Blocos.num(it.valor); });
+      var ed = function (k, i) { return ' data-edit="' + k + '" data-i="' + i + '" tabindex="0" title="Clique duas vezes para editar"'; };
+      var tit = Canvas.ta(b, 'titulo', 'tx-h3', 'Título do gráfico');
+      if (p.tipo === 'barras-h') {
+        var max = Math.max.apply(null, nums.map(function (n) { return Math.max(0, n); }).concat([0])) || 1;
+        var h = '<div class="graf" data-bid="' + b.id + '">' + tit + '<div class="gb" role="img" aria-label="' + esc(p.titulo) + '">';
+        itens.forEach(function (it, i) {
+          h += '<div class="gb-linha"><span class="gb-rot"' + ed('rotulo', i) + '>' + esc(it.rotulo) + '</span><span class="gb-trilho"><span class="gb-barra" style="width:' +
+            Math.round(Math.max(0, nums[i]) / max * 1000) / 10 + '%;background:' + cor + '"></span></span><span class="gb-val"' + ed('valor', i) + '>' + esc(it.valor + un) + '</span></div>';
+        });
+        return h + '</div></div>';
+      }
+      /* Linha e barras verticais: SVG com eixo e grade. */
+      var W = 560, H = 230, L = 44, R = 20, T = 30, B = 40, n = itens.length, barras = p.tipo === 'barras-v';
+      var min = barras ? 0 : Math.min.apply(null, nums.concat([0])), maxV = Math.max.apply(null, nums.concat([1]));
+      var topo = maxV + (maxV - min) * 0.1, area = W - L - R;
+      var x = function (i) { return barras ? L + area / n * (i + 0.5) : L + 24 + (n < 2 ? (area - 48) / 2 : i * (area - 48) / (n - 1)); };
+      var y = function (v) { return T + (H - T - B) * (1 - (v - min) / ((topo - min) || 1)); };
+      var s = '<svg class="gl" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(p.titulo) + '">';
+      [0, 0.5, 1].forEach(function (f) {
+        var v = min + (topo - min) * f, yy = y(v);
+        s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + yy + '" y2="' + yy + '" class="gl-grade"/><text x="' + (L - 6) + '" y="' + (yy + 4) + '" text-anchor="end" class="gl-eixo">' + esc(Math.round(v).toLocaleString('pt-BR')) + '</text>';
+      });
+      if (barras) {
+        var bw = Math.min(56, area / n * 0.6);
+        nums.forEach(function (v, i) {
+          var yy = y(Math.max(0, v));
+          s += '<rect x="' + (x(i) - bw / 2) + '" y="' + yy + '" width="' + bw + '" height="' + Math.max(0, y(0) - yy) + '" rx="3" fill="' + cor + '"/>';
+        });
+      } else {
+        s += '<polyline fill="none" stroke="' + cor + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" points="' + nums.map(function (v, i) { return x(i) + ',' + y(v); }).join(' ') + '"/>';
+        nums.forEach(function (v, i) { s += '<circle cx="' + x(i) + '" cy="' + y(v) + '" r="4.5" fill="#fff" stroke="' + cor + '" stroke-width="2.5"/>'; });
+      }
+      nums.forEach(function (v, i) {
+        s += '<text x="' + x(i) + '" y="' + (y(Math.max(v, barras ? 0 : v)) - 8) + '" text-anchor="middle" class="gl-val"' + ed('valor', i) + '>' + esc(itens[i].valor + un) + '</text>' +
+          '<text x="' + x(i) + '" y="' + (H - 14) + '" text-anchor="middle" class="gl-eixo"' + ed('rotulo', i) + '>' + esc(itens[i].rotulo) + '</text>';
+      });
+      return '<div class="graf" data-bid="' + b.id + '">' + tit + s + '</svg></div>';
+    },
+    gantt: function (b) {
+      var p = b.props, N = Number(p.periodos) || 6, o = Blocos.origemGantt(p), semanas = p.escala === 'semanas';
+      var meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+      var dd = function (d) { return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2); };
+      var rot = { concluido: 'Concluído', andamento: 'Em andamento', planejado: 'Planejado', atrasado: 'Atrasado' };
+      var h = '<div class="graf gt" style="--n:' + N + '">' + Canvas.ta(b, 'titulo', 'tx-h3', 'Título do roadmap');
+      h += '<div class="gt-linha gt-cab"><span></span>';
+      for (var c = 0; c < N; c++) {
+        var d = semanas ? new Date(o.getFullYear(), o.getMonth(), o.getDate() + 7 * c) : new Date(o.getFullYear(), o.getMonth() + c, 1);
+        h += '<span class="gt-col">' + (semanas ? dd(d) : meses[d.getMonth()] + (c === 0 || d.getMonth() === 0 ? '/' + String(d.getFullYear()).slice(-2) : '')) + '</span>';
+      }
+      h += '</div>';
+      p.itens.forEach(function (it, i) {
+        var di = Blocos.data(it.inicio), df = Blocos.data(it.fim), barra = '', aviso = '';
+        if (di && df) {
+          var s0 = Blocos.colunaGantt(p, o, di), e0 = Blocos.colunaGantt(p, o, df);
+          if (e0 < s0) { var t = s0; s0 = e0; e0 = t; }
+          if (e0 < 0 || s0 > N - 1) { aviso = 'Fora do período mostrado'; }
+          else {
+            var st = rot[it.status] ? it.status : 'planejado';
+            barra = '<div class="gt-barra gt-' + st + '" style="grid-column:' + (Math.max(s0, 0) + 2) + ' / ' + (Math.min(e0, N - 1) + 3) + '" title="' + rot[st] + '">' +
+              Canvas.campo(b, 'itens', i, 'rotulo', 'gt-txt', 'Texto da barra ' + (i + 1)) + '</div>';
+          }
+        } else { aviso = 'Defina as datas no painel'; }
+        h += '<div class="gt-linha"><div class="gt-nome">' + Canvas.campo(b, 'itens', i, 'nome', 'tx-sm-b', 'Nome do item ' + (i + 1)) +
+          '<span class="tx-label">' + (di && df ? dd(di) + ' a ' + dd(df) + ' · ' + rot[rot[it.status] ? it.status : 'planejado'] : esc(aviso)) + '</span></div>';
+        for (var k = 0; k < N; k++) { h += '<span class="gt-cel"></span>'; }
+        h += barra + '</div>';
+      });
+      h += '<div class="gt-leg" aria-label="Legenda">';
+      Object.keys(rot).forEach(function (k) { h += '<span class="gt-leg-i"><i class="gt-sw gt-' + k + '"></i>' + rot[k] + '</span>'; });
+      return h + '</div></div>';
+    },
+    entregas: function (b) {
+      var rot = { entregue: 1, andamento: 1, planejado: 1 };
+      var h = '<div class="graf">' + Canvas.ta(b, 'titulo', 'tx-h3', 'Título da lista');
+      b.props.itens.forEach(function (it, i) {
+        var st = rot[it.status] ? it.status : 'planejado';
+        h += '<div class="li"><div class="li-topo">' + Canvas.campo(b, 'itens', i, 'titulo', 'tx-sm-b', 'Título da entrega ' + (i + 1)) +
+          Canvas.campo(b, 'itens', i, 'statusRot', 'badge bd-' + st, 'Texto do selo da entrega ' + (i + 1)) + '</div>' +
+          Canvas.rich(b, 'itens', i, 'descricao', 'tx-sm cor-sec', 'Descrição da entrega ' + (i + 1)) + '</div>';
+      });
+      return h + '</div>';
+    },
+    erros: function (b) {
+      var rot = { critico: 1, atencao: 1, monitorando: 1 };
+      var h = '<div class="graf">' + Canvas.ta(b, 'titulo', 'tx-h3', 'Título da lista');
+      b.props.itens.forEach(function (it, i) {
+        var st = rot[it.severidade] ? it.severidade : 'atencao';
+        var q = function (k, cls, aria) { return Canvas.campo(b, 'itens', i, k, cls, aria + ' ' + (i + 1)); };
+        h += '<div class="li"><div class="li-topo">' + q('titulo', 'tx-sm-b', 'Título do erro') +
+          Canvas.campo(b, 'itens', i, 'severidadeRot', 'badge bd-' + st, 'Texto do selo do erro ' + (i + 1)) + '</div>' +
+          '<div class="li-grade"><span class="tx-label">Impacto</span>' + Canvas.rich(b, 'itens', i, 'impacto', 'tx-sm', 'Impacto do erro ' + (i + 1)) +
+          '<span class="tx-label">Responsável</span>' + q('responsavel', 'tx-sm', 'Responsável pelo erro') +
+          '<span class="tx-label">Previsão</span>' + q('previsao', 'tx-sm', 'Previsão do erro') + '</div></div>';
+      });
+      return h + '</div>';
+    },
+    destaque: function (b) {
+      var t = { info: 1, atencao: 1, critico: 1 }[b.props.tipo] ? b.props.tipo : 'info';
+      return '<div class="dest dest-' + t + '">' + Canvas.ta(b, 'rotulo', 'dest-rot', 'Texto do selo do destaque') + Canvas.rich(b, null, null, 'texto', 'tx-sm', 'Texto do destaque') + '</div>';
+    },
+    botao: function (b) {
+      var al = { esquerda: 'esq', centro: 'cen', direita: 'dir' }[b.props.alinhar] || 'esq';
+      return '<div class="btn-linha al-' + al + '"><div class="btn-bl">' + Canvas.ta(b, 'texto', 'tx-sm-b', 'Texto do botão') + '</div></div>';
+    },
+    rodape: function (b) {
+      return '<div class="rod">' + Canvas.ta(b, 'contato', 'tx-sm-b', 'Contato da equipe') +
+        Canvas.ta(b, 'texto', 'tx-label', 'Texto do rodapé') +
+        (b.props.descadastro ? '<div><span class="link-falso">Descadastrar</span></div>' : '') + '</div>';
+    }
+  },
+
+  /* Texto rico editavel (contenteditable) num campo do bloco ou de um item de lista. */
+  rich: function (b, l, i, k, cls, aria) {
+    var v = l ? b.props[l][i][k] : b.props[k];
+    return '<div class="ed rich ' + cls + '" data-bid="' + b.id + '" data-k="' + k + '"' + (l ? ' data-l="' + l + '" data-i="' + i + '"' : '') +
+      ' data-rich="1" role="textbox" aria-multiline="true" aria-label="' + esc(aria) + '"' + (Estado.previa ? '' : ' contenteditable="true"') + '>' + Rich.paraEditor(v) + '</div>';
+  },
+  /* Duplo clique num rotulo/valor do grafico: campo flutuante sobre o proprio texto. */
+  editarTexto: function (el) {
+    var sec = el.closest('.bloco'), b = sec && Estado.bloco(sec.dataset.bid), i = Number(el.dataset.i), k = el.dataset.edit;
+    if (!b || Estado.previa || !b.props.itens[i]) { return; }
+    Canvas.fecharFlutuante(true);
+    var r = el.getBoundingClientRect(), cs = getComputedStyle(el), inp = document.createElement('input');
+    inp.type = 'text'; inp.className = 'edit-flut'; inp.value = b.props.itens[i][k];
+    inp.setAttribute('aria-label', k === 'valor' ? 'Valor ' + (i + 1) : 'Rótulo ' + (i + 1));
+    var larg = Math.max(r.width + 24, 90);
+    inp.style.cssText = 'left:' + Math.max(4, r.left + r.width / 2 - larg / 2) + 'px;top:' + (r.top + r.height / 2 - 16) + 'px;width:' + larg + 'px;font-size:' + Math.max(13, parseFloat(cs.fontSize) || 14) + 'px';
+    document.body.appendChild(inp);
+    Canvas.flut = { inp: inp, bid: b.id, i: i, k: k };
+    inp.focus(); inp.select();
+    inp.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); Canvas.fecharFlutuante(false); }
+      else if (e.key === 'Escape') { e.preventDefault(); Canvas.fecharFlutuante(true); }
+    });
+    inp.addEventListener('blur', function () { Canvas.fecharFlutuante(false); });
+  },
+  flut: null,
+  fecharFlutuante: function (cancelar) {
+    var f = Canvas.flut;
+    if (!f) { return; }
+    Canvas.flut = null;
+    var v = f.inp.value;
+    if (f.inp.parentNode) { f.inp.parentNode.removeChild(f.inp); }
+    var b = Estado.bloco(f.bid);
+    if (cancelar || !b || !b.props.itens[f.i] || b.props.itens[f.i][f.k] === v) { return; }
+    Estado.mutar(function () { b.props.itens[f.i][f.k] = v; });
+  },
+  corGrafico: function (c) {
+    return { escuro: 'var(--chart-1)', medio: 'var(--chart-2)', porto: 'var(--chart-3)', claro: 'var(--chart-4)' }[c] || 'var(--chart-1)';
+  },
+  /* Area de imagem dos blocos de midia: clique, arraste ou cole. */
+  zonaImg: function (b, cls, textoVazio) {
+    var p = b.props, edit = !Estado.previa, url = p.imagemUrl && !Midia.urlFalhou[p.imagemUrl] ? p.imagemUrl : '';
+    var src = url || (p.imagem ? Estado.midia[p.imagem] : '');
+    if (!url && p.imagem && !src) { Midia.carregar(p.imagem); }
+    var acao = edit ? ' tabindex="0" role="button" data-acao="img-escolher" data-bid="' + b.id + '" aria-label="Trocar imagem (clique, arraste um arquivo ou cole um print)"' : '';
+    if (src) {
+      return '<div class="zona-img ' + cls + '"' + acao + '><img src="' + esc(src) + '" alt="' + esc(p.imagemAlt) + '"' + (url ? ' data-ext="1" referrerpolicy="no-referrer"' : '') + '></div>';
+    }
+    if (p.imagemUrl) { return '<div class="zona-img zona-vazia ' + cls + '" role="alert">Não foi possível carregar a imagem do link. Confira o endereço no painel.</div>'; }
+    if (p.imagem) { return '<div class="zona-img zona-vazia ' + cls + '" role="status">' + (Midia.falhou[p.imagem] ? 'Imagem indisponível' : 'Carregando imagem…') + '</div>'; }
+    if (edit) {
+      return '<button type="button" class="zona-img zona-vazia ' + cls + '" data-acao="img-escolher" data-bid="' + b.id + '">' + Icones.svg(Icones.imagem, 24) +
+        '<span>' + esc(textoVazio) + '</span><small>clique, arraste, cole ou use um link no painel</small></button>';
+    }
+    return '<div class="zona-img zona-vazia ' + cls + '">Sem imagem</div>';
+  },
+
+  icone: function (d) {
+    return '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  },
+  htmlBloco: function (b, i, todos) {
+    var lateral = '', barra = '';
+    if (!Estado.previa) {
+      var bt = function (acao, rot, d, off) {
+        return '<button type="button" class="mini" data-acao="' + acao + '" data-bid="' + b.id + '" aria-label="' + rot + '" title="' + rot + '"' + (off ? ' disabled' : '') + '>' + Canvas.icone(d) + '</button>';
+      };
+      lateral = '<button type="button" class="mini alca" data-acao="arrastar" data-bid="' + b.id + '" aria-label="Arrastar bloco (ou use Subir e Descer)" title="Arrastar">' +
+        '<svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true"><circle cx="3" cy="3" r="1.4" fill="currentColor"/><circle cx="9" cy="3" r="1.4" fill="currentColor"/><circle cx="3" cy="7" r="1.4" fill="currentColor"/><circle cx="9" cy="7" r="1.4" fill="currentColor"/><circle cx="3" cy="11" r="1.4" fill="currentColor"/><circle cx="9" cy="11" r="1.4" fill="currentColor"/></svg></button>' +
+        '<div class="acoes" role="group" aria-label="Ações do bloco">' +
+        bt('subir', 'Subir bloco', '<path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/>', i === 0) +
+        bt('descer', 'Descer bloco', '<path d="M8 3v10M3.5 8.5L8 13l4.5-4.5"/>', i === todos.length - 1) +
+        bt('duplicar', 'Duplicar bloco', '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2A1.5 1.5 0 0 0 9 2H4a1.5 1.5 0 0 0-1.5 1.5V9A1.5 1.5 0 0 0 4 10.5h1.5"/>') +
+        bt('remover', 'Excluir bloco', '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5M7 7v4M9 7v4"/>') +
+        '</div>';
+      if (Blocos.tipos[b.type].rich) { barra = Rich.barra(b.id); }
+      var zona = function (pos, cls) {
+        return '<div class="ins ' + cls + '" data-pos="' + pos + '"><span class="ins-linha"></span>' +
+          '<button type="button" class="ins-bt" tabindex="-1" aria-label="Inserir bloco aqui" title="Inserir bloco aqui">' +
+          '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 2v10M2 7h10"/></svg></button></div>';
+      };
+      lateral += zona(i, 'ins-topo') + (i === todos.length - 1 ? zona(todos.length, 'ins-fim') : '');
+    }
+    return '<section class="bloco' + (Estado.selId === b.id ? ' sel' : '') + '" data-bid="' + b.id + '">' + lateral + barra + Canvas.corpo[b.type](b) + '</section>';
+  },
+
+  render: function () {
+    if (Estado.previa) { Preview.render(); return; }
+    var l = Estado.boletim.blocos;
+    $('#folha').innerHTML = l.length ?
+      l.map(Canvas.htmlBloco).join('') :
+      '<p class="vazio">' + 'Nenhum bloco ainda. Use a lista de blocos à esquerda para começar.' + '</p>';
+    if (!Canvas.suportaFS) { $$('#folha textarea').forEach(Canvas.ajustar); }
+  },
+  marcarSelecao: function () {
+    $$('#folha .bloco').forEach(function (el) { el.classList.toggle('sel', el.dataset.bid === Estado.selId); });
+  },
+  rolarPara: function (id) {
+    var el = $('#folha .bloco[data-bid="' + id + '"]');
+    if (el && el.scrollIntoView) { el.scrollIntoView({ block: 'nearest' }); }
+  },
+
+  /* Reordenar com mousedown / mousemove / mouseup (sem HTML5 draggable). */
+  iniciarArraste: function (ev, id) {
+    if (ev.button !== 0) { return; }
+    ev.preventDefault();
+    Canvas.arr = { id: id, y0: ev.clientY, ativo: false, alvo: null };
+    document.addEventListener('mousemove', Canvas.moverArraste);
+    document.addEventListener('mouseup', Canvas.soltar);
+    document.addEventListener('keydown', Canvas.teclaArraste);
+    window.addEventListener('blur', Canvas.cancelarArraste);
+  },
+  /* Indice de insercao para a posicao vertical y (compara com o meio de cada bloco). */
+  alvoEm: function (y) {
+    var els = $$('#folha .bloco');
+    for (var i = 0; i < els.length; i++) {
+      var r = els[i].getBoundingClientRect();
+      if (y < r.top + r.height / 2) { return i; }
+    }
+    return els.length;
+  },
+  mostrarLinha: function (alvo) {
+    var els = $$('#folha .bloco'), wrap = $('#folha-wrap').getBoundingClientRect(), y;
+    if (!els.length) { y = $('#folha').getBoundingClientRect().top + 24; }
+    else { y = alvo < els.length ? els[alvo].getBoundingClientRect().top : els[els.length - 1].getBoundingClientRect().bottom; }
+    var linha = $('#linha-queda');
+    linha.style.top = (y - wrap.top - 1) + 'px';
+    linha.hidden = false;
+  },
+  moverArraste: function (ev) {
+    var a = Canvas.arr;
+    if (!a) { return; }
+    if (!a.ativo && Math.abs(ev.clientY - a.y0) > 4) { a.ativo = true; document.body.classList.add('arrastando'); }
+    if (!a.ativo) { return; }
+    a.alvo = Canvas.alvoEm(ev.clientY);
+    Canvas.mostrarLinha(a.alvo);
+  },
+  soltar: function () {
+    var a = Canvas.arr;
+    Canvas.encerrarArraste();
+    if (!a) { return; }
+    if (!a.ativo) { Acoes.selecionar(a.id); return; }
+    var de = Estado.indice(a.id);
+    if (a.alvo === null || de < 0) { return; }
+    Acoes.moverPara(a.id, a.alvo > de ? a.alvo - 1 : a.alvo);
+  },
+  teclaArraste: function (ev) { if (ev.key === 'Escape') { Canvas.cancelarArraste(); } },
+  cancelarArraste: function () { Canvas.encerrarArraste(); },
+  encerrarArraste: function () {
+    Canvas.arr = null;
+    document.removeEventListener('mousemove', Canvas.moverArraste);
+    document.removeEventListener('mouseup', Canvas.soltar);
+    document.removeEventListener('keydown', Canvas.teclaArraste);
+    window.removeEventListener('blur', Canvas.cancelarArraste);
+    document.body.classList.remove('arrastando');
+    $('#linha-queda').hidden = true;
+  },
+
+  /* Arrastar um tipo de bloco da lista lateral para entre os blocos (mousedown / mousemove / mouseup). */
+  pal: null, suprimirClique: false,
+  iniciarArrastePaleta: function (ev, tipo) {
+    if (ev.button !== 0 || Estado.previa) { return; }
+    Canvas.pal = { tipo: tipo, x0: ev.clientX, y0: ev.clientY, ativo: false, alvo: null, fant: null };
+    document.addEventListener('mousemove', Canvas.moverPaleta);
+    document.addEventListener('mouseup', Canvas.soltarPaleta);
+    document.addEventListener('keydown', Canvas.teclaPaleta);
+    window.addEventListener('blur', Canvas.encerrarPaleta);
+  },
+  moverPaleta: function (ev) {
+    var a = Canvas.pal;
+    if (!a) { return; }
+    if (!a.ativo && Math.hypot(ev.clientX - a.x0, ev.clientY - a.y0) > 4) {
+      a.ativo = true;
+      document.body.classList.add('arrastando');
+      a.fant = document.createElement('div');
+      a.fant.className = 'fantasma';
+      a.fant.textContent = '+ ' + Blocos.tipos[a.tipo].rotulo;
+      document.body.appendChild(a.fant);
+    }
+    if (!a.ativo) { return; }
+    a.fant.style.left = (ev.clientX + 14) + 'px';
+    a.fant.style.top = (ev.clientY + 14) + 'px';
+    var f = $('#folha').getBoundingClientRect();
+    var dentro = ev.clientX >= f.left - 60 && ev.clientX <= f.right + 60 && ev.clientY >= f.top - 30 && ev.clientY <= f.bottom + 30;
+    if (dentro) { a.alvo = Canvas.alvoEm(ev.clientY); Canvas.mostrarLinha(a.alvo); }
+    else { a.alvo = null; $('#linha-queda').hidden = true; }
+  },
+  soltarPaleta: function () {
+    var a = Canvas.pal;
+    Canvas.encerrarPaleta();
+    if (!a || !a.ativo) { return; }
+    Canvas.suprimirClique = true;                 /* o click que o navegador dispara apos soltar nao deve inserir de novo */
+    setTimeout(function () { Canvas.suprimirClique = false; }, 0);
+    if (a.alvo !== null) { Acoes.adicionar(a.tipo, a.alvo); }
+  },
+  teclaPaleta: function (ev) { if (ev.key === 'Escape') { Canvas.encerrarPaleta(); } },
+  encerrarPaleta: function () {
+    var a = Canvas.pal;
+    Canvas.pal = null;
+    if (a && a.fant && a.fant.parentNode) { a.fant.parentNode.removeChild(a.fant); }
+    document.removeEventListener('mousemove', Canvas.moverPaleta);
+    document.removeEventListener('mouseup', Canvas.soltarPaleta);
+    document.removeEventListener('keydown', Canvas.teclaPaleta);
+    window.removeEventListener('blur', Canvas.encerrarPaleta);
+    document.body.classList.remove('arrastando');
+    $('#linha-queda').hidden = true;
+  },
+
+  iniciar: function () {
+    $('#paleta').addEventListener('mousedown', function (e) {
+      var b = e.target.closest('[data-add]');
+      if (b) { Canvas.iniciarArrastePaleta(e, b.dataset.add); }
+    });
+    /* Clicar no fundo da pagina (fora do canvas e dos paineis que agem sobre o bloco) tira a selecao. */
+    document.addEventListener('mousedown', function (e) {
+      var t = e.target;
+      var h = document.documentElement;
+      if (Estado.previa || e.clientX >= h.clientWidth || e.clientY >= h.clientHeight) { return; } /* barra de rolagem */
+      if (t.closest('#folha, #painel, #paleta, .topo, #aviso, #modal-raiz, #menu-ins, .edit-flut')) { return; }
+      Acoes.deselecionar();
+    });
+    var f = $('#folha');
+    f.addEventListener('input', function (e) {
+      var t = e.target;
+      if (t.dataset.k === undefined) { return; }
+      if (t.dataset.rich) { Rich.sincronizar(t); return; }
+      Estado.definir(t.dataset.bid, t.dataset.l, t.dataset.i, t.dataset.k, t.value);
+      Canvas.ajustar(t);
+      Estado.espelhar(t);
+      Estado.sujo = true;
+    });
+    f.addEventListener('focusin', function (e) {
+      var t = e.target, sec = t.closest('.bloco');
+      if (t.closest('.ins')) { return; }   /* clicar no "+" nao seleciona o bloco ao lado */
+      if (t.dataset.k !== undefined) { Estado.antes = Estado.foto(); }
+      if (t.classList && t.classList.contains('rich')) { Rich.ativo = t; }
+      if (sec) { Acoes.selecionar(sec.dataset.bid); }
+    });
+    f.addEventListener('error', function (e) {
+      var im = e.target;
+      if (im && im.tagName === 'IMG' && im.dataset.ext) { Midia.urlFalhou[im.getAttribute('src')] = true; Canvas.render(); }
+    }, true);
+    f.addEventListener('dblclick', function (e) {
+      var el = e.target.closest && e.target.closest('[data-edit]');
+      if (el) { e.preventDefault(); Canvas.editarTexto(el); }
+    });
+    f.addEventListener('keydown', function (e) {
+      var el = e.target.closest && e.target.closest('[data-edit]');
+      if (el && e.key === 'Enter') { e.preventDefault(); Canvas.editarTexto(el); }
+    });
+    f.addEventListener('focusout', function (e) {
+      if (e.target.dataset && e.target.dataset.rich) { Estado.fecharEdicao(); }
+    });
+    /* Barra do texto rico: nao tirar o foco/selecao do editor ao clicar nos botoes. */
+    f.addEventListener('mousedown', function (e) {
+      var bt = e.target.closest('.rich-bar button');
+      if (bt) { e.preventDefault(); }
+    });
+    f.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.classList.contains('rl-url')) {
+        e.preventDefault();
+        Rich.comando(e.target.closest('.rich-bar').dataset.bid, 'link-ok');
+      } else if (e.key === 'Escape' && e.target.classList.contains('rl-url')) {
+        Rich.comando(e.target.closest('.rich-bar').dataset.bid, 'link-cancel');
+      }
+    });
+    /* Colar sempre como texto puro; soltar conteudo de fora no editor e bloqueado. */
+    f.addEventListener('paste', function (e) {
+      var cd = e.clipboardData || window.clipboardData;
+      if (e.target.closest && e.target.closest('.rich')) {
+        e.preventDefault();
+        Rich.colar(cd ? cd.getData('text/plain') : '');
+      } else if (e.target.closest && e.target.closest('.zona-img') && cd && cd.files && cd.files.length) {
+        e.preventDefault();
+        Midia.enviar(e.target.closest('.bloco').dataset.bid, cd.files[0]);
+      }
+    });
+    f.addEventListener('dragover', function (e) {
+      if (e.target.closest && e.target.closest('.zona-img')) { e.preventDefault(); }
+    });
+    f.addEventListener('drop', function (e) {
+      if (e.target.closest && e.target.closest('.rich')) { e.preventDefault(); return; }
+      var z = e.target.closest && e.target.closest('.zona-img');
+      if (z) {
+        e.preventDefault();
+        var arq = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        Midia.enviar(z.closest('.bloco').dataset.bid, arq);
+      }
+    });
+    f.addEventListener('change', function (e) {
+      if (e.target.dataset.k !== undefined) { Estado.fecharEdicao(); }
+    });
+    f.addEventListener('mousedown', function (e) {
+      var g = e.target.closest('[data-acao="arrastar"]');
+      if (g) { Canvas.iniciarArraste(e, g.dataset.bid); }
+    });
+    f.addEventListener('click', function (e) {
+      if (Estado.previa) { return; }
+      var zona = e.target.closest('.ins');
+      if (zona) { Insercao.abrir(zona.dataset.pos, zona.querySelector('.ins-bt')); return; }
+      var rb = e.target.closest('[data-rich]');
+      if (rb) { Rich.comando(rb.dataset.bid, rb.dataset.rich); return; }
+      var bt = e.target.closest('[data-acao]');
+      if (bt && !bt.disabled) {
+        var a = bt.dataset.acao;
+        if (a === 'arrastar') { Acoes.selecionar(bt.dataset.bid); }
+        else if (a === 'subir') { Acoes.subir(bt.dataset.bid); }
+        else if (a === 'descer') { Acoes.descer(bt.dataset.bid); }
+        else if (a === 'duplicar') { Acoes.duplicar(bt.dataset.bid); }
+        else if (a === 'remover') { Acoes.remover(bt.dataset.bid); }
+        else if (a === 'img-escolher') { Acoes.selecionar(bt.dataset.bid); Midia.escolher(bt.dataset.bid); }
+        return;
+      }
+      var sec = e.target.closest('.bloco');
+      if (sec) { Acoes.selecionar(sec.dataset.bid); }
+    });
+  }
+};
+</script>

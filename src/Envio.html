@@ -1,0 +1,242 @@
+<script>
+/* Pre-visualizacao (mesmo renderEmail do rascunho), copiar HTML e rascunho no Gmail. */
+var Preview = {
+  png: {},
+  /* Substitui o canvas pelo e-mail renderizado. */
+  render: function () {
+    var el = $('#folha');
+    el.classList.add('folha-email');
+    var html = RenderEmail.email(Estado.boletim, {
+      modo: 'preview', tema: Estado.tema, logo: Estado.logo, nome: Estado.boletim.nome,
+      imgSrc: function (id) { if (Estado.midia[id]) { return Estado.midia[id]; } Midia.carregar(id); return Midia.falhou[id] ? Envio.miniatura(id) : null; },
+      grafSrc: function (b) { return Preview.pngDe(b); }
+    });
+    var n = Estado.boletim.blocos.filter(function (b) { return Blocos.vazio(b); }).length;
+    var vazio = Estado.boletim.blocos.length === n;
+    el.innerHTML = vazio ? '<p class="vazio">Nada para mostrar: todos os blocos estão vazios.</p>' : html;
+    var av = $('#previa-vazios');
+    if (av) { av.textContent = n ? n + (n === 1 ? ' bloco vazio ficou de fora.' : ' blocos vazios ficaram de fora.') : ''; }
+  },
+  pngDe: function (b) {
+    var k = b.id + JSON.stringify(b.props);
+    if (!Preview.png[k]) { Preview.png[k] = RenderEmail.pngLinha(b.props, Estado.tema); }
+    return Preview.png[k];
+  },
+  sair: function () { $('#folha').classList.remove('folha-email'); }
+};
+
+var Envio = {
+  miniatura: function (id) { return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w1000'; },
+  logoId: function () { return Estado.config.logo_png_id || ''; },
+
+  /* Gera o HTML final. modo 'copiar': imagens por URL do Drive e graficos enviados a midia/; 'rascunho': imagens como cid:. */
+  montar: function (modo, extra, ok) {
+    Estado.fecharEdicao();
+    var b = Estado.boletim, tema = Estado.tema;
+    var linhas = b.blocos.filter(function (x) { return x.type === 'grafico' && x.props.tipo === 'linha' && !Blocos.vazio(x); });
+    var imgs = [], graficos = [], urls = {};
+    var gera = function () {
+      var html = RenderEmail.email(b, {
+        modo: modo, tema: tema, documento: modo === 'rascunho', nome: b.nome, assunto: extra.assunto,
+        logo: modo === 'rascunho' ? 'cid:logo' : (Envio.logoId() ? Envio.miniatura(Envio.logoId()) : Estado.logo),
+        imgSrc: function (id) {
+          if (modo === 'rascunho') { var cid = 'i' + imgs.length; imgs.push({ cid: cid, id: id }); return 'cid:' + cid; }
+          return Envio.miniatura(id);
+        },
+        grafSrc: function (bl) {
+          if (modo === 'rascunho') { var cid = 'g' + graficos.length; graficos.push({ cid: cid, base64: Preview.pngDe(bl).split(',')[1] }); return 'cid:' + cid; }
+          return urls[bl.id];
+        }
+      });
+      ok({ html: html, texto: RenderEmail.texto(b), imagens: imgs, graficos: graficos, avisos: RenderEmail.avisos(b) });
+    };
+    if (modo !== 'copiar' || !linhas.length) { gera(); return; }
+    /* Copiar HTML: o grafico de linha vira PNG e e enviado a midia/ para ter um endereco. */
+    var i = 0;
+    var proximo = function () {
+      if (i >= linhas.length) { gera(); return; }
+      var bl = linhas[i++];
+      Nuvem.chamar('uploadMidia', { nome: 'grafico.png', mime: 'image/png', base64: Preview.pngDe(bl).split(',')[1] }, function (r) {
+        urls[bl.id] = Envio.miniatura(r.id); proximo();
+      });
+    };
+    proximo();
+  },
+
+  /* ---- Copiar boletim: copia o boletim pronto (formatado) para colar direto no corpo do e-mail ---- */
+  copiar: function () {
+    Estado.fecharEdicao();
+    if (!Envio.temConteudo()) { return; }
+    Envio.montar('copiar', {}, function (r) {
+      var av = r.avisos.length ? '<ul class="env-avisos">' + r.avisos.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul>' : '';
+      Modal.abrir({
+        titulo: 'Copiar boletim', largo: true,
+        texto: 'Clique em “Copiar boletim” e cole (Ctrl+V) no corpo do e-mail. As imagens usam endereços do Drive: só aparecem para quem tem acesso a elas. Para enviar a pessoas de fora, prefira “Rascunho no Gmail”, que anexa as imagens.',
+        html: av + '<div class="env-copiar"><button type="button" class="bt bt-prim" id="env-copiar">Copiar boletim</button><span id="env-copiado" role="status"></span></div>' +
+          '<div id="env-corpo" class="env-corpo" tabindex="-1">' + r.html + '</div>',
+        botoes: [{ r: 'Fechar' }]
+      });
+    });
+  },
+  copiarAgora: function () {
+    var el = $('#env-corpo'), ok = false;
+    try {
+      var sel = window.getSelection(), rg = document.createRange();
+      rg.selectNodeContents(el); sel.removeAllRanges(); sel.addRange(rg);
+      ok = document.execCommand('copy');
+    } catch (e) { ok = false; }
+    $('#env-copiado').textContent = ok ? 'Copiado! Cole no corpo do e-mail.' : 'Não foi possível copiar sozinho: o boletim está selecionado, use Ctrl+C.';
+  },
+
+  /* ---- Exportar como imagem (PNG fiel ao boletim, 640 px a 2x) ---- */
+  imagem: function () {
+    Estado.fecharEdicao();
+    if (!Envio.temConteudo()) { return; }
+    var falta = [];
+    var gera = function () {
+      falta = [];
+      var html = RenderEmail.email(Estado.boletim, {
+        modo: 'imagem', tema: Estado.tema, logo: Estado.logo, nome: Estado.boletim.nome,
+        imgSrc: function (id) { if (Estado.midia[id]) { return Estado.midia[id]; } if (Midia.falhou[id]) { return Envio.miniatura(id); } falta.push(id); return null; },
+        grafSrc: function (b) { return Preview.pngDe(b); }
+      });
+      if (!falta.length) { Envio.rasterizar(html); return; }
+      var i = 0, proximo = function () {
+        if (i >= falta.length) { gera(); return; }
+        var id = falta[i++];
+        Nuvem.chamar('midiaDataUrl', id, function (u) { Estado.midia[id] = u; proximo(); }, function () { Midia.falhou[id] = true; proximo(); });
+      };
+      proximo();
+    };
+    gera();
+  },
+  /* Imagem externa -> data URL (so se o servidor permitir CORS). */
+  dataDe: function (url, ok, falha) {
+    if (/^data:/.test(url)) { ok(url); return; }
+    var im = new Image(), fim = false, t = setTimeout(function () { if (!fim) { fim = true; falha(); } }, 8000);
+    im.crossOrigin = 'anonymous';
+    im.onload = function () {
+      if (fim) { return; } fim = true; clearTimeout(t);
+      try { var c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); ok(c.toDataURL('image/png')); } catch (e) { falha(); }
+    };
+    im.onerror = function () { if (!fim) { fim = true; clearTimeout(t); falha(); } };
+    im.src = url;
+  },
+  rasterizar: function (html) {
+    var host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-10000px;top:0;width:640px;background:#ffffff;';
+    host.innerHTML = html;
+    document.body.appendChild(host);
+    var imgs = Array.prototype.slice.call(host.querySelectorAll('img')), avisos = [], pend = imgs.length;
+    var pronto = function () {
+      if (--pend > 0) { return; }
+      var h = Math.ceil(host.scrollHeight);
+      host.style.cssText = 'width:640px;background:#ffffff;';
+      var xml = new XMLSerializer().serializeToString(host);
+      document.body.removeChild(host);
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="' + h + '"><foreignObject x="0" y="0" width="640" height="' + h + '">' + xml + '</foreignObject></svg>';
+      var im = new Image();
+      im.onload = function () {
+        try {
+          var c = document.createElement('canvas'); c.width = 1280; c.height = h * 2;
+          var cx = c.getContext('2d'); cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, c.width, c.height); cx.scale(2, 2); cx.drawImage(im, 0, 0);
+          Envio.mostrarImagem(c.toDataURL('image/png'), avisos);
+        } catch (e) { Menu.avisar('Não foi possível gerar a imagem neste navegador.', true); }
+      };
+      im.onerror = function () { Menu.avisar('Não foi possível gerar a imagem neste navegador.', true); };
+      im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    };
+    if (!imgs.length) { pend = 1; pronto(); return; }
+    imgs.forEach(function (el) {
+      Envio.dataDe(el.getAttribute('src') || '', function (u) {
+        el.setAttribute('src', u);
+        (el.decode ? el.decode() : Promise.resolve()).then(pronto, pronto);
+      }, function () { avisos.push(el.getAttribute('alt') || 'imagem'); if (el.parentNode) { el.parentNode.removeChild(el); } pronto(); });
+    });
+  },
+  mostrarImagem: function (png, avisos) {
+    var av = avisos.length ? '<ul class="env-avisos">' + avisos.map(function (a) { return '<li>' + esc('A imagem “' + a + '” vem de um link que não permite incorporar e ficou em branco. Envie o arquivo pelo bloco.') + '</li>'; }).join('') + '</ul>' : '';
+    Modal.abrir({
+      titulo: 'Exportar como imagem', largo: true,
+      texto: 'Imagem PNG do boletim, igual ao que você vê na pré-visualização. Baixe ou copie e insira no e-mail. A imagem não tem links nem texto selecionável.',
+      html: av + '<div class="env-copiar"><a class="bt bt-prim" id="env-baixar" download="boletim.png" href="' + png + '">Baixar PNG</a><button type="button" class="bt" id="env-copiar-img">Copiar imagem</button><span id="env-copiado" role="status"></span></div>' +
+        '<div class="env-corpo"><img id="env-img" src="' + png + '" alt="Boletim exportado como imagem" style="display:block;width:640px;max-width:100%;margin:0 auto;"></div>',
+      botoes: [{ r: 'Fechar' }]
+    });
+  },
+  copiarImagem: function () {
+    var ok = false;
+    try { var sel = window.getSelection(), rg = document.createRange(); rg.selectNode($('#env-img')); sel.removeAllRanges(); sel.addRange(rg); ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    $('#env-copiado').textContent = ok ? 'Imagem copiada! Cole no e-mail.' : 'Não foi possível copiar sozinho: use “Baixar PNG” ou clique com o botão direito na imagem e copie.';
+  },
+
+  temConteudo: function () {
+    var tem = Estado.boletim.blocos.some(function (b) { return !Blocos.vazio(b); });
+    if (!tem) { Menu.avisar('O boletim não tem conteúdo: todos os blocos estão vazios.', true); }
+    return tem;
+  },
+
+  /* ---- Rascunho no Gmail ---- */
+  rascunho: function () {
+    Estado.fecharEdicao();
+    if (!Envio.temConteudo()) { return; }
+    Nuvem.chamar('dadosEnvio', null, function (d) {
+      Envio.dados = d;
+      var assunto = Estado.config.assunto_padrao || Estado.boletim.nome || '';
+      var opcoes = '<option value="">Nenhuma (rascunho só para mim)</option>' + d.listas.map(function (l) {
+        return '<option value="' + esc(l.lista) + '">' + esc(l.lista) + ' (' + l.validos + ' ' + (l.validos === 1 ? 'válido' : 'válidos') + ')</option>';
+      }).join('');
+      var av = RenderEmail.avisos(Estado.boletim);
+      Modal.abrir({
+        titulo: 'Criar rascunho no Gmail', largo: true,
+        texto: 'O rascunho é criado na sua conta e nada é enviado: você revisa e envia pelo Gmail.',
+        html: '<div class="fld"><label for="env-assunto">Assunto</label><input id="env-assunto" class="campo" type="text" maxlength="200" value="' + esc(assunto) + '"></div>' +
+          '<div class="fld"><label for="env-lista">Destinatários em cópia oculta (Cco)</label><select id="env-lista" class="campo">' + opcoes + '</select></div>' +
+          '<div id="env-resumo" class="env-resumo" role="status"></div>' +
+          (av.length ? '<ul class="env-avisos">' + av.map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul>' : ''),
+        botoes: [{ r: 'Cancelar' }, { r: 'Criar rascunho', cls: 'bt-prim', f: Envio.criar }]
+      });
+      Envio.resumo();
+      $('#env-assunto').focus();
+    });
+  },
+  resumo: function () {
+    var el = $('#env-resumo');
+    if (!el) { return; }
+    var nome = $('#env-lista').value, l = Envio.dados.listas.filter(function (x) { return x.lista === nome; })[0], t;
+    if (!l) { t = 'Será criado 1 rascunho com você como destinatária(o), sem ninguém em cópia oculta.'; }
+    else {
+      var lotes = Math.ceil(l.validos / 50), fora = l.total - l.validos;
+      t = l.validos === 0 ? 'Esta lista não tem nenhum endereço válido e ativo. Escolha outra ou edite a lista.' :
+        'Será criado ' + lotes + (lotes === 1 ? ' rascunho' : ' rascunhos') + ' (você no “Para”), com ' + l.validos + ' endereço' + (l.validos === 1 ? '' : 's') +
+        ' em cópia oculta, em lotes de até 50.' + (fora ? ' ' + fora + ' contato' + (fora === 1 ? '' : 's') + ' inválido' + (fora === 1 ? '' : 's') + ' ou inativo' + (fora === 1 ? '' : 's') + ' ficam de fora.' : '') +
+        (l.validos > 100 ? ' Confira o limite diário de envio da sua conta antes de enviar.' : '');
+    }
+    el.textContent = t;
+  },
+  criar: function () {
+    var assunto = (Modal.dados['env-assunto'] || '').trim(), lista = Modal.dados['env-lista'] || '';
+    if (!assunto) { Menu.avisar('Informe o assunto do e-mail.', true); return; }
+    var l = Envio.dados.listas.filter(function (x) { return x.lista === lista; })[0];
+    if (lista && (!l || l.validos === 0)) { Menu.avisar('A lista escolhida não tem endereços válidos.', true); return; }
+    Envio.montar('rascunho', { assunto: assunto }, function (r) {
+      Nuvem.chamar('criarRascunhos', { assunto: assunto, lista: lista, boletimId: Estado.id || '', html: r.html, texto: r.texto, imagens: r.imagens, graficos: r.graficos }, function (res) {
+        var h = '<ul class="env-rasc">' + res.rascunhos.map(function (d) {
+          return '<li><a href="' + esc(d.link) + '" target="_blank" rel="noopener">Abrir rascunho ' + (res.rascunhos.length > 1 ? d.lote + ' de ' + res.rascunhos.length : 'no Gmail') + '</a>' +
+            '<span> · ' + (d.qtd ? d.qtd + ' em cópia oculta' : 'só para você') + '</span></li>';
+        }).join('') + '</ul>';
+        if (res.erros && res.erros.length) { h += '<p class="erro">Alguns lotes falharam: ' + esc(res.erros.join(' | ')) + '</p>'; }
+        Modal.abrir({ titulo: 'Rascunho criado', texto: 'Revise e envie pelo Gmail. A ação foi registrada na aba Envios da planilha.', html: h, botoes: [{ r: 'Fechar', cls: 'bt-prim' }] });
+      });
+    });
+  },
+
+  iniciar: function () {
+    $('#bt-copiar').addEventListener('click', Envio.copiar);
+    $('#bt-rascunho').addEventListener('click', Envio.rascunho);
+    $('#bt-imagem').addEventListener('click', Envio.imagem);
+    $('#modal-raiz').addEventListener('click', function (e) { if (e.target.closest('#env-copiar')) { Envio.copiarAgora(); } else if (e.target.closest('#env-copiar-img')) { Envio.copiarImagem(); } });
+    $('#modal-raiz').addEventListener('change', function (e) { if (e.target.id === 'env-lista') { Envio.resumo(); } });
+  }
+};
+</script>
